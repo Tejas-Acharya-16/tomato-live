@@ -140,9 +140,9 @@ Then one of them is killed in the middle of 100 orders.
 | Item | How it was checked |
 |---|---|
 | M1 auth, roles, validation, one error format | `contract_check.py` |
-| M2 state machine, idempotent create | `contract_check.py`, including 12 parallel creates with one key |
+| M2 state machine, idempotent create | `OrderRulesTest` (all 36 pairs of states, 20 parallel creates with one key), `contract_check.py` |
 | M3 rider locations, offline after 60 s | `contract_check.py --slow` |
-| M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `QueueTest`, `contract_check.py --slow`, simulator |
+| M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `QueueTest`, `contract_check.py --slow`, `simulate.py`, `odd_riders.py` |
 | M5 SSE tracking with a falling ETA, right on shared trips too | `EtaTest`, `contract_check.py`, also with the customer on another server (`--track-from`) |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | Refunds: once per order, tried again after a failure, also when the money arrives after the cancellation | `RefundTest`, `contract_check.py` |
@@ -158,11 +158,13 @@ Then one of them is killed in the middle of 100 orders.
 |---|---|---|
 | Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
 | Food ready to first offer, same run, read from the database (`latency.sql`) | p50 0.01 s, p95 0.01 s | p50 under 0.01 s, p95 0.01 s |
-| Food ready to rider accepted, seen by the test riders | p50 0.8 to 0.9 s, p95 1.2 to 2.0 s | p50 0.7 s, p95 1.0 s |
-| The same 300 orders within 10 s | 300 of 300, p95 4.8 and 6.6 s in two runs | 300 of 300, p95 3.1 s |
+| Food ready to rider accepted, seen by the test riders | p50 0.7 s, p95 1.0 s | p50 0.7 s, p95 1.0 s |
+| 200 orders within 10 s, as many as the riders can carry | 200 of 200 in three runs, p95 1.1 s | 200 of 200, p95 1.0 s |
+| 300 orders within 10 s, 100 more than the riders can carry | 300 of 300 in three runs, p95 3.4 s, 3.4 s and, right after a restart, 5.9 s | 300 of 300, p95 3.2 s, right after a restart 6.2 s |
+| Riders who ignore offers, accept too late, tap from four phones, steal offers, never deliver (`odd_riders.py`, 7 scenarios) | every order that could find a rider found exactly one, all 30 late and 940 stolen accepts refused | the same |
 | 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.0 s |
 | Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
-| Contract and hostile-input checks (`contract_check.py --slow`) | 102 of 102 | 102 of 102, also with tracking on a second server |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 111 of 111 | 111 of 111, also with tracking on a second server |
 | 300 orders, one of the two servers killed after a minute (`crash_test.sh`) | 300 of 300, 0 errors seen by clients, p95 1.3 s, the server back after 9 s | 300 of 300, 0 errors, with the other server restarted in the same run |
 | Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
 | Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | 3,858 and 4,318 in two runs of 60 s, p99 under 56 ms | 5,962, p99 34 ms |
@@ -172,7 +174,8 @@ Then one of them is killed in the middle of 100 orders.
 Simulated riders look for offers once a second and accept at once, so most of the time to "accepted" is theirs.
 10,000 riders send 2,000 pings a second. The first ping run on the live server, 20 s right after a restart and
 through Docker's port proxy, gave only 1,068; the two above ran for 60 s inside the Docker network.
-In the 10-second burst there are more orders than free places for a while, and orders wait for a rider to finish.
+200 orders in 10 s are 20 a second; the 50,000 a day of the brief are 0.6 a second on average. In the burst of 300, a
+hundred orders have to wait until a rider has finished.
 
 ## What hostile testing broke, and the fix
 
@@ -202,6 +205,7 @@ In the 10-second burst there are more orders than free places for a while, and o
 | A NUL character in a name, a sign-in, an item or a payment id gave a 500 | JSON allows it, PostgreSQL does not | What PostgreSQL calls a "data exception" is answered with 400, in one place |
 | `{"status": 1}` accepted an order | Jackson read the number as a position in the list of states | Numbers are refused, and the error lists what is allowed |
 | A URL with `%00` got an HTML error page | Tomcat refuses it before Spring sees it | Tomcat's own errors use the same JSON |
+| One wrong counter could have stopped all dispatch | Giving a rider's place back failed, was rolled back and tried again first, forever | The counter stops at zero and the queue goes on. Found by a new test, never seen live |
 | No security headers | Nobody had looked | Set on every reply, checked from outside |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
@@ -225,6 +229,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 25 Dec | Rewrote the assistant's instructions so that it talks in everyday words, extended its Hindi checks to refunds |
 | 26 Dec | Added a second live server, a load balancer and deploys without downtime, killed servers under load and fixed the two problems this showed, replaced the rate limiter, added the numbers for operations |
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
+| 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
