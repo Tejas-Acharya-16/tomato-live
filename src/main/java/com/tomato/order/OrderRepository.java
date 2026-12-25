@@ -1,0 +1,79 @@
+package com.tomato.order;
+
+import com.tomato.common.ApiException;
+import com.tomato.common.Point;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class OrderRepository {
+    public record Event(String status, String note, Instant at) {}
+
+    private static final String SELECT = """
+            SELECT o.*, r.lat AS pickup_lat, r.lng AS pickup_lng
+              FROM orders o JOIN users r ON r.id = o.restaurant_id
+            """;
+
+    private final JdbcClient db;
+
+    public OrderRepository(JdbcClient db) {
+        this.db = db;
+    }
+
+    public Order get(UUID id) {
+        return db.sql(SELECT + " WHERE o.id = ?").param(id).query(OrderRepository::map).optional()
+                .orElseThrow(() -> ApiException.notFound("Order"));
+    }
+
+    /** Row lock held until the transaction ends. Every writer of an order goes through this first. */
+    public Order lock(UUID id) {
+        return db.sql(SELECT + " WHERE o.id = ? FOR NO KEY UPDATE OF o").param(id).query(OrderRepository::map).optional()
+                .orElseThrow(() -> ApiException.notFound("Order"));
+    }
+
+    public Optional<Order> findByKey(UUID customerId, String key) {
+        return db.sql(SELECT + " WHERE o.customer_id = ? AND o.idempotency_key = ?")
+                .params(customerId, key).query(OrderRepository::map).optional();
+    }
+
+    public Optional<Order> latestFor(UUID customerId) {
+        return db.sql(SELECT + " WHERE o.customer_id = ? ORDER BY o.created_at DESC LIMIT 1")
+                .param(customerId).query(OrderRepository::map).optional();
+    }
+
+    public List<Order> unfinished(int limit) {
+        return db.sql(SELECT + " WHERE o.status NOT IN ('DELIVERED','CANCELLED') ORDER BY o.created_at LIMIT ?")
+                .param(limit).query(OrderRepository::map).list();
+    }
+
+    public void addEvent(UUID orderId, String status, String note) {
+        db.sql("INSERT INTO order_events(order_id, status, note) VALUES (?,?,?)")
+                .params(orderId, status, note).update();
+    }
+
+    public List<Event> events(UUID orderId) {
+        return db.sql("SELECT status, note, at FROM order_events WHERE order_id = ? ORDER BY id")
+                .param(orderId)
+                .query((rs, n) -> new Event(rs.getString("status"), rs.getString("note"),
+                        rs.getObject("at", OffsetDateTime.class).toInstant()))
+                .list();
+    }
+
+    private static Order map(ResultSet rs, int row) throws SQLException {
+        Double pickupLat = rs.getObject("pickup_lat", Double.class);
+        Point drop = new Point(rs.getDouble("drop_lat"), rs.getDouble("drop_lng"));
+        Point pickup = pickupLat == null ? drop : new Point(pickupLat, rs.getDouble("pickup_lng"));
+        return new Order(rs.getObject("id", UUID.class), rs.getObject("customer_id", UUID.class),
+                rs.getObject("restaurant_id", UUID.class), rs.getObject("rider_id", UUID.class),
+                OrderStatus.valueOf(rs.getString("status")), rs.getBoolean("paid"), rs.getBigDecimal("total"),
+                rs.getString("items"), drop, pickup, rs.getString("request_hash"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+    }
+}

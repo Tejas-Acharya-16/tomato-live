@@ -1,0 +1,151 @@
+package com.tomato.dispatch;
+
+import com.tomato.order.Order;
+import com.tomato.order.OrderRepository;
+import com.tomato.order.OrderStatus;
+import com.tomato.rider.LocationStore;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+public class DispatchService {
+    private static final double BATCH_DROP_METERS = 1500;
+
+    private record Job(UUID orderId, int attempts) {}
+
+    private record Pending(UUID id, OffsetDateTime expiresAt, boolean live) {}
+
+    private final JdbcClient db;
+    private final OrderRepository orders;
+    private final LocationStore locations;
+    private final double radiusKm;
+    private final double maxRadiusKm;
+    private final int ttlSeconds;
+
+    public DispatchService(JdbcClient db, OrderRepository orders, LocationStore locations,
+                           @Value("${app.dispatch.radius-km}") double radiusKm,
+                           @Value("${app.dispatch.max-radius-km}") double maxRadiusKm,
+                           @Value("${app.dispatch.offer-ttl-seconds}") int ttlSeconds) {
+        this.db = db;
+        this.orders = orders;
+        this.locations = locations;
+        this.radiusKm = radiusKm;
+        this.maxRadiusKm = maxRadiusKm;
+        this.ttlSeconds = ttlSeconds;
+    }
+
+    /**
+     * Takes one due job from the queue and handles it. SKIP LOCKED lets several workers (or
+     * several servers) pull from the same table without ever getting the same job.
+     * Returns false when nothing is due.
+     */
+    @Transactional
+    public boolean runOne() {
+        var job = db.sql("""
+                        SELECT order_id, attempts FROM dispatch_jobs WHERE run_at <= clock_timestamp()
+                         ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED
+                        """)
+                .query((rs, n) -> new Job(rs.getObject("order_id", UUID.class), rs.getInt("attempts")))
+                .optional();
+        if (job.isEmpty()) return false;
+        handle(job.get());
+        return true;
+    }
+
+    private void handle(Job job) {
+        Order order = orders.lock(job.orderId());
+        if (order.status() != OrderStatus.READY || order.riderId() != null) {
+            db.sql("DELETE FROM dispatch_jobs WHERE order_id = ?").param(order.id()).update();
+            return;
+        }
+
+        var pending = db.sql("""
+                        SELECT id, expires_at, expires_at > clock_timestamp() AS live FROM offers
+                         WHERE order_id = ? AND status = 'PENDING' FOR NO KEY UPDATE
+                        """)
+                .param(order.id())
+                .query((rs, n) -> new Pending(rs.getObject("id", UUID.class),
+                        rs.getObject("expires_at", OffsetDateTime.class), rs.getBoolean("live")))
+                .optional();
+        if (pending.isPresent()) {
+            if (pending.get().live()) {
+                runAgainAt(order.id(), pending.get().expiresAt());
+                return;
+            }
+            // Timed out: close it and move on to the next rider in the same pass.
+            db.sql("UPDATE offers SET status = 'EXPIRED' WHERE id = ?").param(pending.get().id()).update();
+        }
+
+        for (UUID riderId : candidates(order, job.attempts())) {
+            if (offerTo(order.id(), riderId)) return;
+        }
+        // Nobody free right now: try again shortly with a wider radius.
+        db.sql("UPDATE dispatch_jobs SET attempts = attempts + 1, run_at = clock_timestamp() + interval '2 seconds' WHERE order_id = ?")
+                .param(order.id()).update();
+    }
+
+    private List<UUID> candidates(Order order, int attempts) {
+        double radius = Math.min(maxRadiusKm, radiusKm * (1 + attempts / 5.0));
+        List<UUID> nearest = locations.nearest(order.pickup(), radius, 50);
+
+        // A rider who was offered this order in the last 2 minutes is not asked again yet.
+        Set<UUID> recentlyAsked = new HashSet<>(db.sql(
+                        "SELECT rider_id FROM offers WHERE order_id = ? AND created_at > clock_timestamp() - interval '2 minutes'")
+                .param(order.id()).query(UUID.class).list());
+
+        // Batching: prefer a rider already collecting from this restaurant for a nearby address.
+        Set<UUID> onTheWay = new HashSet<>();
+        db.sql("SELECT rider_id, drop_lat, drop_lng FROM orders WHERE restaurant_id = ? AND status = 'READY' AND rider_id IS NOT NULL")
+                .param(order.restaurantId())
+                .query((rs) -> {
+                    var other = new com.tomato.common.Point(rs.getDouble("drop_lat"), rs.getDouble("drop_lng"));
+                    if (other.metersTo(order.drop()) <= BATCH_DROP_METERS) {
+                        onTheWay.add(rs.getObject("rider_id", UUID.class));
+                    }
+                });
+
+        List<UUID> ordered = new ArrayList<>();
+        for (UUID id : nearest) if (onTheWay.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
+        for (UUID id : nearest) if (!onTheWay.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
+        return ordered;
+    }
+
+    /**
+     * Locks the rider row, then counts load plus open offers. Another worker cannot be doing the
+     * same for this rider, so a rider never holds more offers and orders than they can carry.
+     */
+    private boolean offerTo(UUID orderId, UUID riderId) {
+        var free = db.sql("""
+                        SELECT capacity - active_orders FROM riders
+                         WHERE user_id = ? FOR NO KEY UPDATE SKIP LOCKED
+                        """)
+                .param(riderId).query(Integer.class).optional();
+        if (free.isEmpty()) return false; // another worker is using this rider; take the next one
+        long open = db.sql("SELECT count(*) FROM offers WHERE rider_id = ? AND status = 'PENDING' AND expires_at > clock_timestamp()")
+                .param(riderId).query(Long.class).single();
+        if (free.get() - open <= 0) return false;
+
+        OffsetDateTime expiresAt = db.sql("""
+                        INSERT INTO offers(id, order_id, rider_id, status, expires_at)
+                        VALUES (?,?,?,'PENDING', clock_timestamp() + make_interval(secs => ?))
+                        RETURNING expires_at
+                        """)
+                .params(UUID.randomUUID(), orderId, riderId, ttlSeconds)
+                .query((rs, n) -> rs.getObject("expires_at", OffsetDateTime.class))
+                .single();
+        runAgainAt(orderId, expiresAt); // wake up when the offer times out
+        return true;
+    }
+
+    private void runAgainAt(UUID orderId, OffsetDateTime at) {
+        db.sql("UPDATE dispatch_jobs SET run_at = ? WHERE order_id = ?").params(at, orderId).update();
+    }
+}

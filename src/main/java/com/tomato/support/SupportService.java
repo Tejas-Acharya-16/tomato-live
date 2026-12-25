@@ -1,0 +1,171 @@
+package com.tomato.support;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.tomato.auth.AuthUser;
+import com.tomato.auth.Role;
+import com.tomato.common.ApiException;
+import com.tomato.order.Order;
+import com.tomato.order.OrderRepository;
+import com.tomato.order.OrderService;
+import com.tomato.rider.LocationStore;
+import com.tomato.tracking.Eta;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+@Service
+public class SupportService {
+    public record Answer(String answer, UUID orderId, String status, String delayReason,
+                         List<String> toolCalls, String source) {}
+
+    private static final Logger log = LoggerFactory.getLogger(SupportService.class);
+    private static final List<String> TOOLS = List.of("get_order_status", "get_order_timeline", "get_delay_reason");
+    private static final String PROMPT = """
+            You are a food delivery support agent. Call the tools to read the order before answering.
+            State only facts returned by the tools. Never guess a status, time or cause.
+            If the tools do not show something, say you do not know it. Answer in at most three sentences.
+            """;
+
+    private final OrderService orderService;
+    private final OrderRepository orders;
+    private final LocationStore locations;
+    private final LlmClient llm;
+    private final ObjectMapper json;
+
+    public SupportService(OrderService orderService, OrderRepository orders, LocationStore locations,
+                          LlmClient llm, ObjectMapper json) {
+        this.orderService = orderService;
+        this.orders = orders;
+        this.locations = locations;
+        this.llm = llm;
+        this.json = json;
+    }
+
+    public Answer ask(AuthUser user, String question, UUID orderId) {
+        user.require(Role.CUSTOMER, Role.ADMIN);
+        // The order is chosen and authorised here, never by the model, so a crafted question
+        // cannot make a tool read somebody else's order.
+        Order order = orderId != null
+                ? orderService.visibleTo(user, orderId)
+                : orders.latestFor(user.id()).orElseThrow(() -> ApiException.notFound("Order"));
+        var delay = DelayClassifier.classify(order, orders.events(order.id()), Instant.now());
+
+        if (llm.configured()) {
+            try {
+                List<String> called = new ArrayList<>();
+                String text = converse(question, order, delay, called);
+                if (!called.isEmpty() && !text.isBlank() && !contradicts(text, order)) {
+                    return answer(text, order, delay, called, "llm");
+                }
+                log.warn("Discarded an ungrounded LLM answer for order {}", order.id());
+            } catch (IOException e) {
+                log.warn("LLM unavailable: {}", e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        return answer(template(order, delay), order, delay, TOOLS, "template");
+    }
+
+    private String converse(String question, Order order, DelayClassifier.Delay delay, List<String> called)
+            throws IOException, InterruptedException {
+        ArrayNode messages = json.createArrayNode();
+        messages.addObject().put("role", "system").put("content", PROMPT);
+        messages.addObject().put("role", "user").put("content", question);
+
+        for (int round = 0; round < 4; round++) {
+            JsonNode reply = llm.chat(messages, toolSchemas());
+            JsonNode calls = reply.path("tool_calls");
+            if (calls.isEmpty()) return reply.path("content").asText("");
+            messages.add(reply); // echoed unchanged; some models attach signatures that must come back
+            for (JsonNode call : calls) {
+                String name = call.path("function").path("name").asText();
+                called.add(name);
+                messages.addObject().put("role", "tool")
+                        .put("tool_call_id", call.path("id").asText())
+                        .put("content", runTool(name, order, delay));
+            }
+        }
+        return "";
+    }
+
+    private String runTool(String name, Order order, DelayClassifier.Delay delay) {
+        ObjectNode out = json.createObjectNode();
+        switch (name) {
+            case "get_order_status" -> {
+                var rider = order.riderId() == null ? null : locations.positionOf(order.riderId());
+                out.put("status", order.status().name()).put("paid", order.paid())
+                        .put("rider_assigned", order.riderId() != null);
+                Long eta = Eta.seconds(order, rider);
+                if (eta != null) out.put("eta_minutes", Math.max(1, eta / 60));
+            }
+            case "get_order_timeline" -> {
+                ArrayNode timeline = out.putArray("timeline");
+                for (var e : orders.events(order.id())) {
+                    timeline.addObject().put("status", e.status()).put("note", e.note()).put("at", e.at().toString());
+                }
+            }
+            case "get_delay_reason" -> out.put("reason", delay.reason().name())
+                    .put("minutes_in_current_stage", delay.minutesInStage())
+                    .put("explanation", delay.explanation());
+            default -> out.put("error", "unknown tool");
+        }
+        return out.toString();
+    }
+
+    private ArrayNode toolSchemas() {
+        ArrayNode tools = json.createArrayNode();
+        String[] descriptions = {"Current status, payment, rider and ETA of the customer's order",
+                "Timestamps of every step of the order", "Why the order is late, if it is"};
+        for (int i = 0; i < TOOLS.size(); i++) {
+            ObjectNode function = tools.addObject().put("type", "function").putObject("function");
+            function.put("name", TOOLS.get(i)).put("description", descriptions[i]);
+            function.putObject("parameters").put("type", "object").putObject("properties");
+        }
+        return tools;
+    }
+
+    /** A second line of defence: reject text that claims a stage the order has not reached. */
+    static boolean contradicts(String text, Order order) {
+        String status = order.status().name();
+        boolean delivered = status.equals("DELIVERED");
+        if (!delivered && claims(text, "delivered")) return true;
+        if (!delivered && !status.equals("PICKED_UP") && claims(text, "picked up")) return true;
+        return !status.equals("CANCELLED") && claims(text, "cancell?ed");
+    }
+
+    /** True for "has been X", "was X", "is X"; not for "will be X" or "has not been X". */
+    private static boolean claims(String text, String stage) {
+        return Pattern.compile("\\b(is|was|has been|have been|been)\\s+(already\\s+|just\\s+)?" + stage + "\\b")
+                .matcher(text.toLowerCase(Locale.ROOT).replace("not been", "not"))
+                .find();
+    }
+
+    private String template(Order order, DelayClassifier.Delay delay) {
+        var rider = order.riderId() == null ? null : locations.positionOf(order.riderId());
+        Long eta = Eta.seconds(order, rider);
+        String text = "Your order is " + order.status().name().replace('_', ' ') + ".";
+        if (delay.reason() != DelayClassifier.Reason.ON_TIME && delay.reason() != DelayClassifier.Reason.NOT_ACTIVE) {
+            text += " It is late because " + delay.explanation() + " (" + delay.minutesInStage() + " minutes so far).";
+        } else if (delay.reason() == DelayClassifier.Reason.ON_TIME) {
+            text += " It is on time.";
+        }
+        if (eta != null) text += " Estimated arrival in about " + Math.max(1, eta / 60) + " minutes.";
+        return text;
+    }
+
+    private static Answer answer(String text, Order order, DelayClassifier.Delay delay, List<String> calls, String source) {
+        // status and delay_reason come from the database, whatever the model wrote.
+        return new Answer(text, order.id(), order.status().name(), delay.reason().name(), calls, source);
+    }
+}

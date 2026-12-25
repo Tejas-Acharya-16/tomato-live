@@ -1,0 +1,41 @@
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: native
+
+spring:
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/tomato}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+    hikari:
+      maximum-pool-size: ${DB_POOL:20}
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+
+springdoc:
+  swagger-ui:
+    path: /docs
+
+app:
+  jwt-secret: ${JWT_SECRET:}
+  webhook-secret: ${WEBHOOK_SECRET:}
+  eval-enabled: ${EVAL_ENABLED:false}
+  demo-password: ${DEMO_PASSWORD:}
+  dispatch:
+    enabled: ${DISPATCH_ENABLED:true}
+    workers: ${DISPATCH_WORKERS:4}
+    radius-km: ${DISPATCH_RADIUS_KM:5}
+    max-radius-km: ${DISPATCH_MAX_RADIUS_KM:12}
+    offer-ttl-seconds: ${OFFER_TTL_SECONDS:30}
+  rider:
+    offline-after-seconds: 60
+  llm:
+    api-key: ${LLM_API_KEY:}
+    base-url: ${LLM_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
+    model: ${LLM_MODEL:gemini-3.5-flash-lite}
