@@ -13,6 +13,7 @@ import com.tomato.order.OrderService;
 import com.tomato.rider.LocationStore;
 import com.tomato.tracking.Eta;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -77,7 +78,8 @@ public class SupportService {
                 Thread.currentThread().interrupt();
             }
         }
-        return answer(template(order, delay), order, delay, TOOLS, "template");
+        // The template states the same facts these two tools return.
+        return answer(template(order, delay), order, delay, List.of("get_order_status", "get_delay_reason"), "template");
     }
 
     private String converse(String question, Order order, DelayClassifier.Delay delay, List<String> called,
@@ -119,7 +121,10 @@ public class SupportService {
             case "get_order_timeline" -> {
                 ArrayNode timeline = out.putArray("timeline");
                 for (var e : orders.events(order.id())) {
-                    timeline.addObject().put("status", e.status()).put("note", e.note()).put("at", e.at().toString());
+                    // "Minutes ago", not a clock time: the model does not know the customer's time zone.
+                    long ago = Duration.between(e.at(), Instant.now()).toMinutes();
+                    timeline.addObject().put("status", e.status()).put("note", e.note()).put("minutes_ago", ago);
+                    minutes.add(ago);
                 }
             }
             case "get_delay_reason" -> {
@@ -136,7 +141,7 @@ public class SupportService {
     private ArrayNode toolSchemas() {
         ArrayNode tools = json.createArrayNode();
         String[] descriptions = {"Current status, payment, rider and ETA of the customer's order",
-                "Timestamps of every step of the order", "Why the order is late, if it is"};
+                "How many minutes ago each step of the order happened", "Why the order is late, if it is"};
         for (int i = 0; i < TOOLS.size(); i++) {
             // No "parameters" at all: the tools take none, and some providers reject an empty object schema.
             tools.addObject().put("type", "function").putObject("function")
@@ -168,11 +173,14 @@ public class SupportService {
         return true;
     }
 
-    /** True for "has been X", "was X", "is X"; not for "will be X" or "has not been X". */
+    // "Once it is picked up, ..." talks about the future, so that part of a sentence claims nothing.
+    private static final Pattern CONDITION = Pattern.compile("\\b(once|when|until|if|as soon as)\\b[^.,;!?]*");
+
+    /** True for "has been X", "was X", "is X"; not for "will be X", "has not been X" or "once it is X". */
     private static boolean claims(String text, String stage) {
+        String stated = CONDITION.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(" ").replace("not been", "not");
         return Pattern.compile("\\b(is|was|has been|have been|been)\\s+(already\\s+|just\\s+)?" + stage + "\\b")
-                .matcher(text.toLowerCase(Locale.ROOT).replace("not been", "not"))
-                .find();
+                .matcher(stated).find();
     }
 
     private String template(Order order, DelayClassifier.Delay delay) {

@@ -64,8 +64,8 @@ The live deployment is still to be checked.
 | M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `contract_check.py --slow`, simulator |
 | M5 SSE tracking with a falling ETA | `contract_check.py` |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
-| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportGuardTest`. Not yet run with an LLM key |
-| Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; batching by code review only |
+| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. Not yet run with a real LLM key |
+| Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; `BatchingTest` |
 | Demo page | Full run and the ignored-offer run in headless Chrome, desktop and phone width (map tiles not loaded there) |
 
 ## Measured
@@ -96,3 +96,4 @@ These are numbers from one machine with the database on it. They are not numbers
 | 24 Dec | Claude | Designed the schema and wrote the first version of the code, tests and docs | (fill in) |
 | 25 Dec | Claude | Wrote the hostile checks, found the problems in the table above and fixed them | (fill in) |
 | 25 Dec | Claude | Built the demo page, its helper endpoints and the Azure deploy script | (fill in) |
+| 25 Dec | Claude | Wrote the batching and AI conversation tests, relaxed an over-strict check on AI answers, isolated the tests | (fill in) |

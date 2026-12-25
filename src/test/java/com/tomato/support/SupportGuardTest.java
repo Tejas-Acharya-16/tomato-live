@@ -26,6 +26,8 @@ class SupportGuardTest {
         assertEquals(true, SupportService.contradicts("Your food is on its way!", preparing));
         assertEquals(true, SupportService.contradicts("It was picked up.", preparing));
         assertEquals(false, SupportService.contradicts("It has not been delivered; it will be picked up soon.", preparing));
+        assertEquals(false, SupportService.contradicts("I can share more once it has been picked up.", preparing));
+        assertEquals(true, SupportService.contradicts("When I checked, it was delivered.", preparing));
         assertEquals(false, SupportService.contradicts("Your food is on its way.", order(OrderStatus.PICKED_UP)));
     }
 
