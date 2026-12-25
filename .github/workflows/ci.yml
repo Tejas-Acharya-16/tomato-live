@@ -54,6 +54,7 @@ jobs:
       - name: Set it up as a server, then deploy again without a failed request
         run: |
           docker compose down -v; rm .env
+          sudo ss -ltnp 'sport = :80 or sport = :443'
           ./deploy/setup.sh localhost
           curl -fsk https://localhost/docs -L -o /dev/null
           (while :; do curl -sk -o /dev/null -m 10 -w '%{http_code}\n' https://localhost/health; sleep 0.1; done > answers.log) & watcher=$!
