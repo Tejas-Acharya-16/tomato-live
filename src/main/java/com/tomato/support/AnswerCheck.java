@@ -20,7 +20,8 @@ final class AnswerCheck {
     }
 
     /**
-     * The answer may not even name a stage the order has not reached: somebody reading quickly sees "delivered" in "I cannot confirm it was delivered" and goes to look at the door.
+     * The answer may not even name a stage the order has not reached: somebody reading quickly sees
+     * "delivered" in "I cannot confirm it was delivered" and goes to look at the door.
      */
     static boolean namesAStageNotReached(String text, Order order) {
         boolean delivered = order.status() == OrderStatus.DELIVERED;
