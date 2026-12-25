@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.Metrics;
 import org.springframework.data.redis.connection.RedisGeoCommands;
@@ -23,7 +24,14 @@ public class LocationStore {
     private static final String GEO = "riders:geo";
     private static final String SEEN = "riders:seen";
 
-    // Runs atomically inside Redis, so a ping cannot slip in between the read and the delete.
+    // Both scripts run atomically inside Redis, so a sweep can never land in the middle of a ping.
+    // One script is also one round trip, however many commands it holds.
+    private static final DefaultRedisScript<Long> PING = new DefaultRedisScript<>("""
+            redis.call('GEOADD', KEYS[1], ARGV[2], ARGV[3], ARGV[1])
+            redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
+            return 1
+            """, Long.class);
+
     private static final DefaultRedisScript<Long> SWEEP = new DefaultRedisScript<>("""
             local stale = redis.call('ZRANGEBYSCORE', KEYS[2], '-inf', ARGV[1], 'LIMIT', 0, 1000)
             for _, id in ipairs(stale) do
@@ -42,9 +50,8 @@ public class LocationStore {
     }
 
     public void ping(UUID riderId, Point at) {
-        String id = riderId.toString();
-        redis.opsForGeo().add(GEO, new org.springframework.data.geo.Point(at.lng(), at.lat()), id);
-        redis.opsForZSet().add(SEEN, id, System.currentTimeMillis());
+        redis.execute(PING, List.of(GEO, SEEN), riderId.toString(), at.lng().toString(), at.lat().toString(),
+                Long.toString(System.currentTimeMillis()));
     }
 
     /** Online riders within the radius, nearest first. */
@@ -73,11 +80,15 @@ public class LocationStore {
         return count == null ? 0 : count;
     }
 
-    /** Last known position, or null if the rider is offline. */
+    /** Last known position, or null if the rider is offline or Redis is down: an order can be read without it. */
     public Point positionOf(UUID riderId) {
-        var found = redis.opsForGeo().position(GEO, riderId.toString());
-        if (found == null || found.isEmpty() || found.get(0) == null) return null;
-        return new Point(found.get(0).getY(), found.get(0).getX());
+        try {
+            var found = redis.opsForGeo().position(GEO, riderId.toString());
+            if (found == null || found.isEmpty() || found.get(0) == null) return null;
+            return new Point(found.get(0).getY(), found.get(0).getX());
+        } catch (DataAccessException e) {
+            return null;
+        }
     }
 
     @Scheduled(fixedDelay = 10_000)

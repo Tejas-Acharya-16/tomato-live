@@ -5,16 +5,19 @@ import com.tomato.order.Order;
 import com.tomato.order.OrderChanged;
 import com.tomato.order.OrderRepository;
 import com.tomato.rider.LocationStore;
-import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.stream.IntStream;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.event.ContextClosedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -24,24 +27,30 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * Keeps the open SSE connections of this server and pushes to them.
  *
- * <p>All reading and sending for one order happens on one "lane" (a single thread chosen by the
- * order id). So messages for an order leave in the order the state was read, and a slow client
- * delays only the orders that share its lane.
+ * <p>Every push runs on its own virtual thread and holds the lock of its order. It reads the state
+ * after taking the lock, so whichever push goes last sends the newest state, and a client that
+ * reads slowly delays nobody except others watching the same order.
  */
 @Component
 public class TrackingHub {
-    private static final int LANES = 4;
+    private static final Logger log = LoggerFactory.getLogger(TrackingHub.class);
 
     /** The open connections for one order, and the last state read from the database. */
     private static final class Channel {
         final Set<SseEmitter> emitters = ConcurrentHashMap.newKeySet();
+        final ReentrantLock sending = new ReentrantLock();
+        final AtomicReference<Point> unsentPosition = new AtomicReference<>();
         volatile Order order;
+
+        boolean isWaitingFor(UUID riderId) {
+            Order o = order;
+            return o != null && riderId.equals(o.riderId()) && !o.status().isFinal();
+        }
     }
 
     private final Map<UUID, Channel> channels = new ConcurrentHashMap<>();
-    private final ExecutorService[] lanes = IntStream.range(0, LANES)
-            .mapToObj(i -> Executors.newSingleThreadExecutor())
-            .toArray(ExecutorService[]::new);
+    // Rider -> watched orders, so a ping looks up its own orders instead of scanning every open stream.
+    private final Map<UUID, Set<UUID>> watchedByRider = new ConcurrentHashMap<>();
     private final OrderRepository orders;
     private final LocationStore locations;
 
@@ -64,38 +73,62 @@ public class TrackingHub {
         emitter.onError(e -> leave.run());
 
         // Send the current state straight away, so a late or reconnecting client is up to date.
-        onLane(orderId, () -> publish(orderId, emitter));
+        push(orderId, channel -> sendStatus(orderId, channel, Set.of(emitter)));
         return emitter;
     }
 
     /** Runs only after the change is committed, so clients never see a state that rolled back. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void orderChanged(OrderChanged change) {
-        if (!channels.containsKey(change.orderId())) return;
-        onLane(change.orderId(), () -> publish(change.orderId(), null));
+        push(change.orderId(), channel -> sendStatus(change.orderId(), channel, channel.emitters));
     }
 
     public void riderMoved(UUID riderId, Point at) {
-        channels.forEach((orderId, channel) -> {
-            Order order = channel.order;
-            if (order != null && riderId.equals(order.riderId()) && !order.status().isFinal()) {
-                onLane(orderId, () -> channel.emitters.forEach(
-                        e -> deliver(orderId, e, "location", snapshot(channel.order, at))));
+        for (UUID orderId : watchedByRider.getOrDefault(riderId, Set.of())) {
+            Channel channel = channels.get(orderId);
+            if (channel == null || !channel.isWaitingFor(riderId)) {
+                forget(riderId, orderId);
+            } else if (channel.unsentPosition.getAndSet(at) == null) {
+                // If a push is already waiting for its turn, it will pick up this newer position.
+                push(orderId, c -> {
+                    Point newest = c.unsentPosition.getAndSet(null);
+                    if (newest != null) sendAll(orderId, c.emitters, "location", snapshot(c.order, newest));
+                });
+            }
+        }
+    }
+
+    private interface Push {
+        void to(Channel channel);
+    }
+
+    private void push(UUID orderId, Push work) {
+        Channel channel = channels.get(orderId);
+        if (channel == null) return; // nobody is watching this order
+        Thread.startVirtualThread(() -> {
+            channel.sending.lock();
+            try {
+                work.to(channel);
+            } catch (RuntimeException e) {
+                log.warn("Could not push order {}: {}", orderId, e.getMessage());
+            } finally {
+                channel.sending.unlock();
             }
         });
     }
 
-    /** Reads the order and sends it to one new client, or to everyone watching it. */
-    private void publish(UUID orderId, SseEmitter only) {
-        Channel channel = channels.get(orderId);
-        if (channel == null) return;
+    private void sendStatus(UUID orderId, Channel channel, Set<SseEmitter> to) {
         Order order = orders.get(orderId);
         channel.order = order;
-        Map<String, Object> data = snapshot(order, null);
-        for (SseEmitter emitter : only == null ? channel.emitters : Set.of(only)) {
-            deliver(orderId, emitter, "status", data);
-            if (order.status().isFinal()) emitter.complete(); // nothing more will ever change
+        if (order.riderId() != null) {
+            watchedByRider.compute(order.riderId(), (id, watched) -> {
+                Set<UUID> set = watched == null ? ConcurrentHashMap.newKeySet() : watched;
+                set.add(orderId);
+                return set;
+            });
         }
+        sendAll(orderId, to, "status", snapshot(order, null));
+        if (order.status().isFinal()) to.forEach(SseEmitter::complete); // nothing more will ever change
     }
 
     private Map<String, Object> snapshot(Order order, Point at) {
@@ -110,15 +143,13 @@ public class TrackingHub {
         return data;
     }
 
-    private void onLane(UUID orderId, Runnable task) {
-        lanes[Math.floorMod(orderId.hashCode(), LANES)].execute(task);
-    }
-
-    private void deliver(UUID orderId, SseEmitter emitter, String event, Object data) {
-        try {
-            emitter.send(SseEmitter.event().name(event).data(data));
-        } catch (IOException | IllegalStateException e) {
-            remove(orderId, emitter); // client went away
+    private void sendAll(UUID orderId, Set<SseEmitter> emitters, String event, Object data) {
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().name(event).data(data));
+            } catch (IOException | IllegalStateException e) {
+                remove(orderId, emitter); // client went away
+            }
         }
     }
 
@@ -129,15 +160,28 @@ public class TrackingHub {
         });
     }
 
-    /** Keeps proxies from closing a quiet connection. */
-    @Scheduled(fixedDelay = 15_000)
-    void heartbeat() {
-        channels.forEach((orderId, channel) -> onLane(orderId,
-                () -> channel.emitters.forEach(e -> deliver(orderId, e, "ping", "keep-alive"))));
+    /** Checks again inside compute(), in case somebody has started watching the order in the meantime. */
+    private void forget(UUID riderId, UUID orderId) {
+        watchedByRider.computeIfPresent(riderId, (id, watched) -> {
+            Channel channel = channels.get(orderId);
+            if (channel == null || !channel.isWaitingFor(riderId)) watched.remove(orderId);
+            return watched.isEmpty() ? null : watched;
+        });
     }
 
-    @PreDestroy
-    void stop() {
-        for (ExecutorService lane : lanes) lane.shutdownNow();
+    /** Keeps proxies from closing a quiet connection, and drops riders nobody is watching any more. */
+    @Scheduled(fixedDelay = 15_000)
+    void heartbeat() {
+        channels.keySet().forEach(orderId ->
+                push(orderId, channel -> sendAll(orderId, channel.emitters, "ping", "keep-alive")));
+        watchedByRider.forEach((riderId, watched) -> new HashSet<>(watched).forEach(orderId -> {
+            if (!channels.containsKey(orderId)) forget(riderId, orderId);
+        }));
+    }
+
+    /** Without this a restart waits 30 s for streams that never end. Browsers reconnect by themselves. */
+    @EventListener(ContextClosedEvent.class)
+    void closeAll() {
+        channels.values().forEach(channel -> channel.emitters.forEach(SseEmitter::complete));
     }
 }
