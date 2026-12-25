@@ -341,10 +341,11 @@ def tracking_checks():
     accept(rider, offer)
     check("M5", "rider assignment is pushed",
           stream.wait(lambda e: e[0] == "status" and e[1].get("rider_id") == rider["id"]), stream.events)
-    ping(rider, lat + 0.015, lng)
+    # The restaurant is within 0.01 degrees of `near`, so both points are north of it and the second is closer.
+    ping(rider, lat + 0.04, lng)
     first = stream.wait(lambda e: e[0] == "location")
-    ping(rider, lat + 0.004, lng)
-    second = stream.wait(lambda e: e[0] == "location" and abs(e[1]["rider_location"]["lat"] - lat - 0.004) < 0.001)
+    ping(rider, lat + 0.015, lng)
+    second = stream.wait(lambda e: e[0] == "location" and abs(e[1]["rider_location"]["lat"] - lat - 0.015) < 0.001)
     check("M5", "rider movement is pushed with an ETA", first and second, stream.events)
     check("M5", "ETA falls as the rider gets closer",
           first and second and second[1]["eta_seconds"] < first[1]["eta_seconds"], (first, second))
@@ -432,12 +433,10 @@ def surge_checks():
 
 
 def abuse_checks():
-    codes = []
-    for _ in range(90):
-        s, _b = call("POST", "/%61pi/auth/login", {"email": "nobody@example.com", "password": "x"})
-        codes.append(s)
-        if s == 429:
-            break
+    # In parallel, and more than twice the limit: a slow network or a new minute must not hide the limiter.
+    with ThreadPoolExecutor(20) as pool:
+        codes = list(pool.map(
+            lambda _: call("POST", "/%61pi/auth/login", {"email": "nobody@example.com", "password": "x"})[0], range(150)))
     check("BONUS", "rate limit cannot be dodged by encoding the path", 429 in codes or set(codes) <= {400, 404}, set(codes))
 
 
