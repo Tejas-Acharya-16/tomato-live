@@ -2,6 +2,7 @@ package com.tomato.auth;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.common.GlobalErrorHandler;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,7 +45,7 @@ public class AuthFilter extends OncePerRequestFilter {
         AuthUser user;
         try {
             user = jwt.verify(token);
-        } catch (RuntimeException e) {
+        } catch (JwtException | IllegalArgumentException e) { // anything else is our fault, not a bad token
             res.setStatus(401);
             res.setContentType("application/json");
             json.writeValue(res.getWriter(), GlobalErrorHandler.body("UNAUTHENTICATED", "Missing or invalid token"));
