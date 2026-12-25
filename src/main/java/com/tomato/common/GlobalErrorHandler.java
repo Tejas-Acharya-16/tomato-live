@@ -4,6 +4,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
@@ -22,7 +23,9 @@ public class GlobalErrorHandler {
     }
 
     private static ResponseEntity<Object> reply(HttpStatus status, String code, String message) {
-        return ResponseEntity.status(status).body(body(code, message));
+        // The type is set explicitly: a client of /track asks for text/event-stream, and without this
+        // Spring cannot write the error and answers 500 with an empty body.
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON).body(body(code, message));
     }
 
     @ExceptionHandler(ApiException.class)

@@ -15,8 +15,10 @@ import com.tomato.tracking.Eta;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -63,8 +65,9 @@ public class SupportService {
         if (llm.configured()) {
             try {
                 List<String> called = new ArrayList<>();
-                String text = converse(question, order, delay, called);
-                if (!called.isEmpty() && !text.isBlank() && !contradicts(text, order)) {
+                Set<Long> minutes = new HashSet<>();
+                String text = converse(question, order, delay, called, minutes);
+                if (!called.isEmpty() && !text.isBlank() && !contradicts(text, order) && minutesComeFromTools(text, minutes)) {
                     return answer(text, order, delay, called, "llm");
                 }
                 log.warn("Discarded an ungrounded LLM answer for order {}", order.id());
@@ -77,13 +80,13 @@ public class SupportService {
         return answer(template(order, delay), order, delay, TOOLS, "template");
     }
 
-    private String converse(String question, Order order, DelayClassifier.Delay delay, List<String> called)
-            throws IOException, InterruptedException {
+    private String converse(String question, Order order, DelayClassifier.Delay delay, List<String> called,
+                            Set<Long> minutes) throws IOException, InterruptedException {
         ArrayNode messages = json.createArrayNode();
         messages.addObject().put("role", "system").put("content", PROMPT);
         messages.addObject().put("role", "user").put("content", question);
 
-        for (int round = 0; round < 4; round++) {
+        for (int round = 0; round < 3; round++) {
             JsonNode reply = llm.chat(messages, toolSchemas());
             JsonNode calls = reply.path("tool_calls");
             if (calls.isEmpty()) return reply.path("content").asText("");
@@ -93,13 +96,14 @@ public class SupportService {
                 called.add(name);
                 messages.addObject().put("role", "tool")
                         .put("tool_call_id", call.path("id").asText())
-                        .put("content", runTool(name, order, delay));
+                        .put("content", runTool(name, order, delay, minutes));
             }
         }
         return "";
     }
 
-    private String runTool(String name, Order order, DelayClassifier.Delay delay) {
+    /** Every number of minutes a tool hands to the model is also remembered in {@code minutes}. */
+    private String runTool(String name, Order order, DelayClassifier.Delay delay, Set<Long> minutes) {
         ObjectNode out = json.createObjectNode();
         switch (name) {
             case "get_order_status" -> {
@@ -107,7 +111,10 @@ public class SupportService {
                 out.put("status", order.status().name()).put("paid", order.paid())
                         .put("rider_assigned", order.riderId() != null);
                 Long eta = Eta.seconds(order, rider);
-                if (eta != null) out.put("eta_minutes", Math.max(1, eta / 60));
+                if (eta != null) {
+                    out.put("eta_minutes", Math.max(1, eta / 60));
+                    minutes.add(Math.max(1, eta / 60));
+                }
             }
             case "get_order_timeline" -> {
                 ArrayNode timeline = out.putArray("timeline");
@@ -115,9 +122,12 @@ public class SupportService {
                     timeline.addObject().put("status", e.status()).put("note", e.note()).put("at", e.at().toString());
                 }
             }
-            case "get_delay_reason" -> out.put("reason", delay.reason().name())
-                    .put("minutes_in_current_stage", delay.minutesInStage())
-                    .put("explanation", delay.explanation());
+            case "get_delay_reason" -> {
+                out.put("reason", delay.reason().name())
+                        .put("minutes_in_current_stage", delay.minutesInStage())
+                        .put("explanation", delay.explanation());
+                minutes.add(delay.minutesInStage());
+            }
             default -> out.put("error", "unknown tool");
         }
         return out.toString();
@@ -140,8 +150,22 @@ public class SupportService {
         String status = order.status().name();
         boolean delivered = status.equals("DELIVERED");
         if (!delivered && claims(text, "delivered")) return true;
-        if (!delivered && !status.equals("PICKED_UP") && claims(text, "picked up")) return true;
+        if (!delivered && !status.equals("PICKED_UP")
+                && (claims(text, "picked up") || claims(text, "on (the|its) way") || claims(text, "out for delivery"))) {
+            return true;
+        }
         return !status.equals("CANCELLED") && claims(text, "cancell?ed");
+    }
+
+    private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*-?\\s*min");
+
+    /** The model may only quote a number of minutes that a tool actually returned. */
+    static boolean minutesComeFromTools(String text, Set<Long> allowed) {
+        var found = MINUTES.matcher(text.toLowerCase(Locale.ROOT));
+        while (found.find()) {
+            if (found.group(1).length() > 9 || !allowed.contains(Long.parseLong(found.group(1)))) return false;
+        }
+        return true;
     }
 
     /** True for "has been X", "was X", "is X"; not for "will be X" or "has not been X". */

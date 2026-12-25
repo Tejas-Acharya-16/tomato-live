@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load simulator: 100 moving riders and 200 orders against a running server.
+"""Load simulator: 100 moving riders and 200 orders (use --orders 300 for the checklist load) against a running server.
 
     WEBHOOK_SECRET=... python3 scripts/simulate.py http://localhost:8080
 Needs EVAL_ENABLED=true on the server. Standard library only.
@@ -96,7 +96,8 @@ def rider_loop(rider):
 
 
 def place_order(i):
-    time.sleep(i * args.seconds / args.orders)
+    # Sleep until this order's slot, measured from the common start (not from when a worker picks it up).
+    time.sleep(max(0.0, started + i * args.seconds / args.orders - time.time()))
     customer = random.choice(actors["customers"])
     restaurant = random.choice(actors["restaurants"])
     code, order = call("POST", "/api/orders", customer["token"],
@@ -119,6 +120,7 @@ def place_order(i):
 riders = [threading.Thread(target=rider_loop, args=(r,), daemon=True) for r in actors["riders"]]
 for t in riders:
     t.start()
+time.sleep(5)   # every rider has sent a first location before orders arrive
 started = time.time()
 with ThreadPoolExecutor(max_workers=40) as pool:
     list(pool.map(place_order, range(args.orders)))

@@ -25,7 +25,7 @@ public class AuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest req) {
-        String path = req.getRequestURI();
+        String path = req.getServletPath();
         return !path.startsWith("/api/")
                 || path.startsWith("/api/auth/")
                 || path.equals("/api/eval/actors")
@@ -38,7 +38,7 @@ public class AuthFilter extends OncePerRequestFilter {
         String header = req.getHeader("Authorization");
         String token = header != null && header.startsWith("Bearer ") ? header.substring(7) : null;
         // Browsers' EventSource cannot set headers, so only the tracking stream accepts ?token=
-        if (token == null && req.getRequestURI().endsWith("/track")) token = req.getParameter("token");
+        if (token == null && req.getServletPath().endsWith("/track")) token = req.getParameter("token");
 
         AuthUser user;
         try {

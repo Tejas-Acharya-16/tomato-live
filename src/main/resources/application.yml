@@ -17,6 +17,8 @@ spring:
       url: ${REDIS_URL:redis://localhost:6379}
   jackson:
     property-naming-strategy: SNAKE_CASE
+    mapper:
+      accept-case-insensitive-enums: true
 
 springdoc:
   swagger-ui:

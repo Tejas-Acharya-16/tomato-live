@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-    public record Register(@NotNull Role role, @NotBlank String name, @NotBlank @Email String email,
+    public record Register(@NotNull Role role, @NotBlank @Size(max = 100) String name,
+                           @NotBlank @Email @Size(max = 254) String email,
                            @NotBlank @Size(min = 8, max = 72) String password, @Valid Point location) {}
 
     public record Login(@NotBlank String email, @NotBlank String password) {}

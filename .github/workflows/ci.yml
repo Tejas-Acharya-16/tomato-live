@@ -17,3 +17,12 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: mvn -B verify
+      # Starts the real jar and attacks it from outside, the same way the live link is checked.
+      - name: Contract and hostile-input check
+        env:
+          EVAL_ENABLED: "true"
+          WEBHOOK_SECRET: ci-only-value
+        run: |
+          java -jar target/tomato-live.jar > app.log 2>&1 &
+          for i in $(seq 1 60); do curl -fs localhost:8080/health && break; sleep 2; done
+          python3 scripts/contract_check.py || { tail -100 app.log; exit 1; }

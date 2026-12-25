@@ -1,7 +1,9 @@
 package com.tomato.support;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
+import com.tomato.dispatch.SurgeQueue;
 import com.tomato.order.OrderRepository;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
@@ -18,22 +20,32 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class SupportController {
-    public record Ask(@NotBlank @Size(max = 500) String question, UUID orderId) {}
+    public record Ask(@JsonAlias({"message", "query"}) @NotBlank @Size(max = 500) String question,
+                      @JsonAlias("orderId") UUID orderId) {}
 
     public record OpsDelay(UUID orderId, String status, String reason, long minutesInStage) {}
 
     private final SupportService support;
     private final OrderRepository orders;
+    private final SurgeQueue queue;
 
-    public SupportController(SupportService support, OrderRepository orders) {
+    public SupportController(SupportService support, OrderRepository orders, SurgeQueue queue) {
         this.support = support;
         this.orders = orders;
+        this.queue = queue;
     }
 
     @PostMapping("/api/support/ask")
     SupportService.Answer ask(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                               @Valid @RequestBody Ask body) {
         return support.ask(user, body.question(), body.orderId());
+    }
+
+    /** Demand against supply right now. */
+    @GetMapping("/api/ops/surge")
+    SurgeQueue.State surge(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user) {
+        user.require(Role.ADMIN);
+        return queue.state();
     }
 
     /** Delay reasons across open orders, for the operations team. */

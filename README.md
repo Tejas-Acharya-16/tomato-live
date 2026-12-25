@@ -13,12 +13,18 @@ curl localhost:8080/health
 
 Tests (need Postgres and Redis): `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify`
 
-Load simulator: `WEBHOOK_SECRET=... python3 scripts/simulate.py http://localhost:8080`
+Load simulator (100 moving riders, 300 orders): `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080`
+
+Contract and hostile-input check (needs `EVAL_ENABLED=true`):
+`WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow`
+
+Deploy to a fresh Ubuntu server with HTTPS: `./deploy/setup.sh <domain>`
 
 ## Test logins
 
 Created at startup when `DEMO_PASSWORD` is set: `customer@demo.tomato`, `restaurant@demo.tomato`,
 `rider@demo.tomato`, `admin@demo.tomato`. `POST /api/auth/login` returns the token.
+On the live link the password is `tomato-demo-2026` (test accounts only).
 
 ## Request bodies
 
@@ -29,6 +35,9 @@ Created at startup when `DEMO_PASSWORD` is set: `customer@demo.tomato`, `restaur
 | `POST /api/riders/:id/location` | `{"lat","lng"}` |
 | `POST /api/support/ask` | `{"question","order_id"}` (`order_id` defaults to the latest order) |
 
+camelCase spellings (`restaurantId`, `orderId`) and `latitude`/`longitude` are accepted as well.
+Ops (admin token): `GET /api/ops/delays` (why open orders are late), `GET /api/ops/surge`.
+
 Live tracking: `GET /api/orders/:id/track` (SSE). Events `status` and `location`, each with
 `order_id, status, rider_id, rider_location, eta_seconds`. Browsers may pass `?token=`.
 
@@ -36,22 +45,44 @@ Errors always look like `{"error":{"code":"...","message":"..."}}`.
 
 ## Feature status
 
-Not yet verified on a live deployment. Update this table only after testing each row.
+Checked on a local Linux machine (2 CPU cores, PostgreSQL 16, Redis 7) on 25 Dec 2026.
+The live deployment is still to be checked.
 
-| Item | Code | Verified |
+| Item | How it was checked |
+|---|---|
+| M1 auth, roles, validation, one error format | `contract_check.py` |
+| M2 state machine, idempotent create | `contract_check.py`, including 12 parallel creates with one key |
+| M3 rider locations, offline after 60 s | `contract_check.py --slow` |
+| M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `contract_check.py --slow`, simulator |
+| M5 SSE tracking with a falling ETA | `contract_check.py` |
+| M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
+| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportGuardTest`. Not yet run with an LLM key |
+| Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; batching by code review only |
+
+## Measured
+
+| What | Result | How |
 |---|---|---|
-| M1 auth, roles, validation | yes | no |
-| M2 state machine, idempotent create | yes | no |
-| M3 rider locations, offline after 60 s | yes | no |
-| M4 dispatch, 30 s offers, race safety | yes | locking design only |
-| M5 SSE tracking with ETA | yes | no |
-| M6 signed webhook | yes | no |
-| M7 AI support, delay reasons | yes | no |
-| G1 race tests, G2 simulator | yes | no |
-| Bonus: batching, rate limiting | yes | no |
+| Orders assigned | 300 of 300 | `simulate.py`, 100 moving riders, 300 orders over 120 s |
+| Food ready to rider accepted | p50 0.6 s, p95 1.2 s | same run; simulated riders accept as soon as they see an offer |
+| Double assignments, capacity violations, server errors | 0 | same run |
+| Contract and hostile-input checks | 76 of 76 | `contract_check.py --slow` |
+
+These are numbers from one machine with the database on it. They are not numbers from the live link.
+
+## What hostile testing broke, and the fix
+
+| Found | Cause | Fix |
+|---|---|---|
+| A price of `1e100000000` kept a CPU core busy long after the client had given up | BigDecimal aligns scales by building every digit | Range and scale are checked before any arithmetic |
+| `/%61pi/auth/login` had no rate limit | The filter compared the raw URI, the router the decoded one | Filters use the decoded path |
+| Tracking someone else's order gave an empty 500 | A JSON error could not be written to an event-stream request | Error replies set their content type |
+| A finished order's stream stayed open | Nothing closed it | Sends the state, then completes |
+| With more orders than riders, a newer order could overtake an older one | Every waiting job retried on its own timer | A freed rider is offered the longest-waiting nearby order in the same transaction |
 
 ## AI usage log
 
 | Date | Tool | What it did | What I did |
 |---|---|---|---|
 | 24 Dec | Claude | Designed the schema and wrote the first version of the code, tests and docs | (fill in) |
+| 25 Dec | Claude | Wrote the hostile checks, found the problems in the table above and fixed them | (fill in) |

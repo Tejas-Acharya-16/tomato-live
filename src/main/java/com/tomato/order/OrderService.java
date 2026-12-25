@@ -1,12 +1,15 @@
 package com.tomato.order;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
+import com.tomato.dispatch.DispatchService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -22,9 +25,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OrderService {
-    public record Item(String name, Integer qty, BigDecimal price) {}
+    public record Item(@Size(max = 200) String name,
+                       @JsonAlias("quantity") Integer qty,
+                       @JsonAlias({"unit_price", "unitPrice"}) BigDecimal price) {}
 
-    public record NewOrder(UUID restaurantId, List<Item> items, BigDecimal total, @Valid Point drop) {}
+    /** Other common spellings are accepted, so a client that sends camelCase is not rejected. */
+    public record NewOrder(@JsonAlias("restaurantId") UUID restaurantId,
+                           @Valid @Size(max = 100) List<Item> items,
+                           @JsonAlias({"amount", "total_amount", "totalAmount"}) BigDecimal total,
+                           @JsonAlias({"drop_location", "dropLocation", "delivery_location", "deliveryLocation"})
+                           @Valid Point drop) {}
+
+    private static final BigDecimal MAX_AMOUNT = new BigDecimal("1000000");
 
     public record Created(Order order, boolean fresh) {}
 
@@ -32,12 +44,15 @@ public class OrderService {
     private final JdbcClient db;
     private final ObjectMapper json;
     private final ApplicationEventPublisher events;
+    private final DispatchService dispatch;
 
-    public OrderService(OrderRepository orders, JdbcClient db, ObjectMapper json, ApplicationEventPublisher events) {
+    public OrderService(OrderRepository orders, JdbcClient db, ObjectMapper json, ApplicationEventPublisher events,
+                        DispatchService dispatch) {
         this.orders = orders;
         this.db = db;
         this.json = json;
         this.events = events;
+        this.dispatch = dispatch;
     }
 
     /**
@@ -52,6 +67,7 @@ public class OrderService {
         }
         if (body.restaurantId() == null) throw ApiException.badRequest("VALIDATION_FAILED", "restaurant_id is required");
 
+        BigDecimal total = totalOf(body);
         String hash = hash(body);
         var existing = orders.findByKey(user.id(), key);
         if (existing.isPresent()) return replay(existing.get(), hash);
@@ -60,7 +76,6 @@ public class OrderService {
                 .param(body.restaurantId()).query(Long.class).single();
         if (restaurants == 0) throw ApiException.notFound("Restaurant");
 
-        BigDecimal total = totalOf(body);
         Point drop = body.drop() != null ? body.drop() : homeOf(user.id());
         UUID id = UUID.randomUUID();
         int inserted = db.sql("""
@@ -113,6 +128,7 @@ public class OrderService {
         }
         if (next.isFinal() && order.riderId() != null) {
             db.sql("UPDATE riders SET active_orders = active_orders - 1 WHERE user_id = ?").param(order.riderId()).update();
+            dispatch.offerFreedRider(order.riderId());
         }
         events.publishEvent(new OrderChanged(orderId));
         return orders.get(orderId);
@@ -152,17 +168,30 @@ public class OrderService {
             for (Item item : body.items()) {
                 if (item == null || item.price() == null) continue;
                 int qty = item.qty() == null ? 1 : item.qty();
-                if (qty < 1 || item.price().signum() < 0) {
-                    throw ApiException.badRequest("VALIDATION_FAILED", "items need qty >= 1 and price >= 0");
-                }
-                total = total.add(item.price().multiply(BigDecimal.valueOf(qty)));
+                if (qty < 1 || qty > 100) throw invalid("qty must be between 1 and 100");
+                total = total.add(money(item.price(), "items[].price").multiply(BigDecimal.valueOf(qty)));
             }
         }
-        if (total.signum() == 0 && body.total() != null) total = body.total();
-        if (total.signum() <= 0 || total.compareTo(new BigDecimal("1000000")) > 0) {
-            throw ApiException.badRequest("VALIDATION_FAILED", "Order total must be between 0 and 1000000");
+        if (total.signum() == 0 && body.total() != null) total = money(body.total(), "total");
+        if (total.signum() <= 0 || total.compareTo(MAX_AMOUNT) > 0) {
+            throw invalid("Send items[].price or total; the order total must be above 0 and at most 1000000");
         }
         return total.setScale(2, java.math.RoundingMode.HALF_UP);
+    }
+
+    /**
+     * Checked before any arithmetic. Adding a number like 1e100000000 makes BigDecimal build
+     * a hundred million digits, so one small request could hold a CPU core for minutes.
+     */
+    private static BigDecimal money(BigDecimal value, String field) {
+        if (value.signum() < 0 || value.compareTo(MAX_AMOUNT) > 0 || value.scale() > 6 || value.scale() < -6) {
+            throw invalid(field + " must be between 0 and 1000000 with at most 6 decimals");
+        }
+        return value;
+    }
+
+    private static ApiException invalid(String message) {
+        return ApiException.badRequest("VALIDATION_FAILED", message);
     }
 
     private Point homeOf(UUID userId) {

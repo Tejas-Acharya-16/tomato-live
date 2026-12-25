@@ -1,5 +1,7 @@
 package com.tomato.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.swagger.v3.core.jackson.ModelResolver;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
@@ -10,6 +12,12 @@ import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class OpenApiConfig {
+    /** Makes the documented field names match the wire format (snake_case). */
+    @Bean
+    ModelResolver modelResolver(ObjectMapper mapper) {
+        return new ModelResolver(mapper);
+    }
+
     @Bean
     OpenAPI openApi() {
         return new OpenAPI()

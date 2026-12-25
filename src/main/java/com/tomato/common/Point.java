@@ -1,13 +1,14 @@
 package com.tomato.common;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 
 /** A location. Latitude is limited to the range Redis GEO can index. */
 public record Point(
-        @NotNull @DecimalMin("-85") @DecimalMax("85") Double lat,
-        @NotNull @DecimalMin("-180") @DecimalMax("180") Double lng) {
+        @JsonAlias("latitude") @NotNull @DecimalMin("-85") @DecimalMax("85") Double lat,
+        @JsonAlias({"lon", "long", "longitude"}) @NotNull @DecimalMin("-180") @DecimalMax("180") Double lng) {
 
     /** Great-circle (haversine) distance in metres. */
     public double metersTo(Point other) {

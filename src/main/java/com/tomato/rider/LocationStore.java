@@ -55,13 +55,22 @@ public class LocationStore {
                 RedisGeoCommands.GeoSearchCommandArgs.newGeoSearchArgs().sortAscending().limit(limit));
         List<UUID> riders = new ArrayList<>();
         if (results == null) return riders;
+        List<String> ids = new ArrayList<>();
+        for (var result : results) ids.add(result.getContent().getName());
+        if (ids.isEmpty()) return riders;
+        // ZMSCORE: all last-ping times in one round trip instead of one per rider.
+        List<Double> seen = redis.opsForZSet().score(SEEN, ids.toArray());
         long cutoff = System.currentTimeMillis() - offlineAfterMs;
-        for (var result : results) {
-            String id = result.getContent().getName();
-            Double seen = redis.opsForZSet().score(SEEN, id);
-            if (seen != null && seen >= cutoff) riders.add(UUID.fromString(id));
+        for (int i = 0; i < ids.size(); i++) {
+            Double at = seen.get(i);
+            if (at != null && at >= cutoff) riders.add(UUID.fromString(ids.get(i)));
         }
         return riders;
+    }
+
+    public long onlineCount() {
+        Long count = redis.opsForZSet().count(SEEN, System.currentTimeMillis() - offlineAfterMs, Double.MAX_VALUE);
+        return count == null ? 0 : count;
     }
 
     /** Last known position, or null if the rider is offline. */

@@ -44,6 +44,7 @@ public class OrderController {
 
     @PostMapping
     ResponseEntity<View> create(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
+                                @Parameter(required = true, description = "1-200 characters; reuse it when retrying")
                                 @RequestHeader(value = "Idempotency-Key", required = false) String key,
                                 @Valid @RequestBody OrderService.NewOrder body) {
         var created = service.create(user, key, body);

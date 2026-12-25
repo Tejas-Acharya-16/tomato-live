@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class DispatchService {
     private static final double BATCH_DROP_METERS = 1500;
+    private static final double SURGE_BATCH_DROP_METERS = 3000;
+    private static final int NEAREST_LIMIT = 300;
 
     private record Job(UUID orderId, int attempts) {}
 
@@ -26,17 +28,19 @@ public class DispatchService {
     private final JdbcClient db;
     private final OrderRepository orders;
     private final LocationStore locations;
+    private final SurgeQueue surge;
     private final double radiusKm;
     private final double maxRadiusKm;
     private final int ttlSeconds;
 
-    public DispatchService(JdbcClient db, OrderRepository orders, LocationStore locations,
+    public DispatchService(JdbcClient db, OrderRepository orders, LocationStore locations, SurgeQueue surge,
                            @Value("${app.dispatch.radius-km}") double radiusKm,
                            @Value("${app.dispatch.max-radius-km}") double maxRadiusKm,
                            @Value("${app.dispatch.offer-ttl-seconds}") int ttlSeconds) {
         this.db = db;
         this.orders = orders;
         this.locations = locations;
+        this.surge = surge;
         this.radiusKm = radiusKm;
         this.maxRadiusKm = maxRadiusKm;
         this.ttlSeconds = ttlSeconds;
@@ -51,7 +55,7 @@ public class DispatchService {
     public boolean runOne() {
         var job = db.sql("""
                         SELECT order_id, attempts FROM dispatch_jobs WHERE run_at <= clock_timestamp()
-                         ORDER BY run_at LIMIT 1 FOR UPDATE SKIP LOCKED
+                         ORDER BY enqueued_at LIMIT 1 FOR UPDATE SKIP LOCKED
                         """)
                 .query((rs, n) -> new Job(rs.getObject("order_id", UUID.class), rs.getInt("attempts")))
                 .optional();
@@ -87,14 +91,32 @@ public class DispatchService {
         for (UUID riderId : candidates(order, job.attempts())) {
             if (offerTo(order.id(), riderId)) return;
         }
-        // Nobody free right now: try again shortly with a wider radius.
-        db.sql("UPDATE dispatch_jobs SET attempts = attempts + 1, run_at = clock_timestamp() + interval '2 seconds' WHERE order_id = ?")
+        // Nobody free right now: try again with a wider radius, backing off from 2 s to 5 s.
+        // A delivery frees capacity and wakes the oldest waiting order at once (see SurgeQueue).
+        db.sql("""
+                UPDATE dispatch_jobs
+                   SET attempts = attempts + 1,
+                       run_at = clock_timestamp() + make_interval(secs => LEAST(2 + attempts / 10, 5))
+                 WHERE order_id = ?
+                """)
                 .param(order.id()).update();
     }
 
     private List<UUID> candidates(Order order, int attempts) {
         double radius = Math.min(maxRadiusKm, radiusKm * (1 + attempts / 5.0));
-        List<UUID> nearest = locations.nearest(order.pickup(), radius, 50);
+        List<UUID> nearest = locations.nearest(order.pickup(), radius, NEAREST_LIMIT);
+        if (nearest.isEmpty()) return nearest;
+
+        // One query drops every full rider, so a busy evening does not mean locking each of them in turn.
+        // This is only a filter; offerTo() checks again under the rider's row lock.
+        Set<UUID> free = new HashSet<>(db.sql("""
+                        SELECT r.user_id FROM riders r
+                         WHERE r.user_id IN (:ids)
+                           AND r.capacity > r.active_orders + (SELECT count(*) FROM offers f
+                                WHERE f.rider_id = r.user_id AND f.status = 'PENDING' AND f.expires_at > clock_timestamp())
+                        """)
+                .param("ids", nearest).query(UUID.class).list());
+        if (free.isEmpty()) return List.of();
 
         // A rider who was offered this order in the last 2 minutes is not asked again yet.
         Set<UUID> recentlyAsked = new HashSet<>(db.sql(
@@ -102,20 +124,31 @@ public class DispatchService {
                 .param(order.id()).query(UUID.class).list());
 
         // Batching: prefer a rider already collecting from this restaurant for a nearby address.
+        // In a surge the detour allowed is larger, so that each trip carries more.
+        double detour = surge.active() ? SURGE_BATCH_DROP_METERS : BATCH_DROP_METERS;
         Set<UUID> onTheWay = new HashSet<>();
         db.sql("SELECT rider_id, drop_lat, drop_lng FROM orders WHERE restaurant_id = ? AND status = 'READY' AND rider_id IS NOT NULL")
                 .param(order.restaurantId())
                 .query((rs) -> {
                     var other = new com.tomato.common.Point(rs.getDouble("drop_lat"), rs.getDouble("drop_lng"));
-                    if (other.metersTo(order.drop()) <= BATCH_DROP_METERS) {
+                    if (other.metersTo(order.drop()) <= detour) {
                         onTheWay.add(rs.getObject("rider_id", UUID.class));
                     }
                 });
 
         List<UUID> ordered = new ArrayList<>();
-        for (UUID id : nearest) if (onTheWay.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
-        for (UUID id : nearest) if (!onTheWay.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
+        for (UUID id : nearest) if (onTheWay.contains(id) && free.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
+        for (UUID id : nearest) if (!onTheWay.contains(id) && free.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
         return ordered;
+    }
+
+    /**
+     * Runs inside the transaction that frees the rider. Until it commits, no worker can see the free
+     * space, so a newer order cannot take it ahead of the one that has waited longest.
+     */
+    @Transactional
+    public void offerFreedRider(UUID riderId) {
+        surge.claimOldestNear(riderId).ifPresent(orderId -> offerTo(orderId, riderId));
     }
 
     /**
