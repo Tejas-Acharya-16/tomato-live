@@ -21,7 +21,7 @@ public class CorsConfig {
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", rules);
         var filter = new FilterRegistrationBean<>(new CorsFilter(source));
-        filter.setOrder(Ordered.HIGHEST_PRECEDENCE); // before the token check: a browser's preflight has no token
+        filter.setOrder(Ordered.HIGHEST_PRECEDENCE + 1); // before the token check: a browser's preflight has no token
         return filter;
     }
 }
