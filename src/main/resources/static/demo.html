@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tomato Live: order dispatch demo</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root { --ink:#17181c; --muted:#62656e; --line:#e3e3e6; --tomato:#c9311a; --ok:#14734a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:#fff; }
+  header { display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; padding:14px 24px; border-bottom:3px solid var(--tomato); }
+  h1 { font-size:22px; margin:0; }
+  header p { margin:0; color:var(--muted); flex:1; min-width:220px; }
+  a { color:var(--tomato); }
+  main { display:grid; grid-template-columns:minmax(0,440px) minmax(0,1fr); gap:24px; padding:20px 24px; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin-bottom:14px; }
+  button { font:inherit; font-weight:600; background:var(--tomato); color:#fff; border:0; border-radius:6px; padding:10px 18px; cursor:pointer; }
+  button:disabled { opacity:.45; cursor:default; }
+  label { color:var(--muted); font-size:14px; }
+  ol { list-style:none; margin:0; padding:0; }
+  ol > li { border-left:3px solid var(--line); padding:0 0 14px 12px; }
+  ol > li.done { border-color:var(--ok); }
+  ol > li.doing { border-color:var(--tomato); }
+  ol > li.failed { border-color:var(--tomato); background:#fdf0ee; }
+  h2 { font-size:15px; margin:0 0 2px; }
+  ol ul { list-style:none; margin:0; padding:0; font:12.5px/1.6 ui-monospace, Consolas, Menlo, monospace; color:var(--muted); overflow-wrap:anywhere; }
+  .status { display:flex; gap:18px; flex-wrap:wrap; align-items:baseline; margin-bottom:8px; }
+  #state { font-size:24px; font-weight:700; }
+  #eta { font-size:18px; }
+  #updates { color:var(--muted); font-size:13px; margin-left:auto; }
+  #map { height:440px; border:1px solid var(--line); border-radius:8px; }
+  .pin { display:inline-block; transform:translate(-50%,-50%); white-space:nowrap; padding:2px 8px; border-radius:999px; border:2px solid #fff; background:var(--ink); color:#fff; font:600 12px system-ui, sans-serif; box-shadow:0 1px 4px #0005; }
+  .pin.place { background:#fff; color:var(--ink); border-color:var(--ink); }
+  .pin.rider { background:#6b6e76; }
+  .pin.rider.busy { background:var(--tomato); }
+  .note { color:var(--muted); font-size:13px; margin:6px 0 18px; }
+  form { display:flex; gap:8px; }
+  input[type=text] { flex:1; min-width:0; font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:6px; }
+  #answer { margin:10px 0 0; }
+  #answer small { display:block; color:var(--muted); font-size:13px; }
+  @media (max-width: 860px) {
+    main { grid-template-columns:minmax(0,1fr); padding:14px; gap:0; }
+    /* On a phone: the button first, then the map, then the steps. */
+    main > section:first-child { display:contents; }
+    #live { order:1; margin-bottom:18px; }
+    #steps { order:2; }
+    #map { height:300px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tomato Live</h1>
+  <p>One real order, from payment to doorstep. Every line under a step is a live call to this server.</p>
+  <a href="/docs">API docs</a>
+</header>
+<main>
+  <section>
+    <div class="controls">
+      <button id="run" type="button">Run a live order</button>
+      <label><input type="checkbox" id="ignore"> First rider ignores the offer (adds 30 s)</label>
+    </div>
+    <ol id="steps" aria-live="polite"></ol>
+  </section>
+  <section id="live">
+    <div class="status">
+      <span id="state">No order yet</span>
+      <span id="eta"></span>
+      <span id="updates"></span>
+    </div>
+    <div id="map" role="img" aria-label="Map of the restaurant, the customer and the riders"></div>
+    <p class="note">Riders move faster than real life. The ETA assumes 20 km/h over 1.3 times the straight-line distance.</p>
+    <form id="ask">
+      <input type="text" id="question" value="Where is my order?" maxlength="500" aria-label="Question for support">
+      <button id="askButton" disabled>Ask support</button>
+    </form>
+    <p id="answer"></p>
+  </section>
+</main>
+<script>
+const $ = selector => document.querySelector(selector);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+const map = window.L ? L.map('map', { scrollWheelZoom: false }).setView([12.9712, 77.6420], 15) : null;
+if (map) {
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+      { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+}
+
+let session = null, order = null, stream = null, keepAlive = null, updates = 0;
+let markers = [];
+
+function pin(at, text, kind) {
+  if (!map) return { move() {}, busy() {}, remove() {} };
+  const element = document.createElement('span');
+  element.className = 'pin ' + kind;
+  element.textContent = text;
+  const marker = L.marker([at.lat, at.lng], { icon: L.divIcon({ html: element, className: '', iconSize: [0, 0] }) }).addTo(map);
+  return {
+    move: to => marker.setLatLng([to.lat, to.lng]),
+    busy: () => element.classList.add('busy'),
+    remove: () => marker.remove()
+  };
+}
+
+async function api(method, path, { token, body, headers = {} } = {}) {
+  const all = { ...headers };
+  if (token) all.Authorization = 'Bearer ' + token;
+  if (body !== undefined) all['Content-Type'] = 'application/json';
+  const response = await fetch(path, { method, headers: all, body: body === undefined ? undefined : JSON.stringify(body) });
+  let data = null;
+  try { data = await response.json(); } catch (e) { /* an empty body is fine */ }
+  return { status: response.status, data };
+}
+
+function must(result, ...allowed) {
+  if (!allowed.includes(result.status)) {
+    throw new Error(result.status + ' ' + (result.data?.error?.message ?? 'unexpected answer'));
+  }
+  return result;
+}
+
+function step(title) {
+  const item = document.createElement('li');
+  item.className = 'doing';
+  item.innerHTML = '<h2></h2><ul></ul>';
+  item.querySelector('h2').textContent = title;
+  $('#steps').append(item);
+  return {
+    log(text) {
+      const line = document.createElement('li');
+      line.textContent = text;
+      item.querySelector('ul').append(line);
+    },
+    done() { item.className = 'done'; },
+    fail(text) { item.className = 'failed'; this.log(text); }
+  };
+}
+
+const metres = (a, b) => {
+  const r = Math.PI / 180;
+  const h = Math.sin((b.lat - a.lat) * r / 2) ** 2
+      + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lng - a.lng) * r / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+};
+
+function ping(rider) {
+  return api('POST', `/api/riders/${rider.id}/location`, { token: rider.token, body: rider.at });
+}
+
+async function drive(rider, to, seconds) {
+  const from = { ...rider.at };
+  const ticks = Math.round(seconds / 0.8);
+  rider.moving = true;
+  for (let i = 1; i <= ticks; i++) {
+    rider.at = { lat: from.lat + (to.lat - from.lat) * i / ticks, lng: from.lng + (to.lng - from.lng) * i / ticks };
+    must(await ping(rider), 200);
+    await sleep(800);
+  }
+  rider.moving = false;
+}
+
+function show(data) {
+  $('#state').textContent = data.status.replaceAll('_', ' ');
+  $('#eta').textContent = data.eta_seconds == null ? '' : 'ETA ' + Math.max(1, Math.round(data.eta_seconds / 60)) + ' min';
+  updates++;
+  $('#updates').textContent = updates + ' live updates received';
+  const rider = session.riders.find(r => r.id === data.rider_id);
+  if (rider) {
+    rider.pin.busy();
+    if (data.rider_location) rider.pin.move(data.rider_location);
+  }
+}
+
+function follow(token) {
+  const source = new EventSource(`/api/orders/${order.id}/track?token=${encodeURIComponent(token)}`);
+  const handle = event => {
+    const data = JSON.parse(event.data);
+    show(data);
+    // The server ends the stream on a final status; closing here stops the browser from reconnecting.
+    if (data.status === 'DELIVERED' || data.status === 'CANCELLED') source.close();
+  };
+  source.addEventListener('status', handle);
+  source.addEventListener('location', handle);
+  return source;
+}
+
+async function setStatus(current, actor, status) {
+  must(await api('POST', `/api/orders/${order.id}/status`, { token: actor.token, body: { status } }), 200);
+  current.log(`POST /api/orders/:id/status ${status} → 200`);
+}
+
+/** Waits until one of the demo riders (other than the excluded one) holds an offer for this order. */
+async function nextOffer(excluded, limitSeconds) {
+  const deadline = Date.now() + limitSeconds * 1000;
+  while (Date.now() < deadline) {
+    for (const rider of session.riders.filter(r => r !== excluded)) {
+      const { data } = must(await api('GET', `/api/riders/${rider.id}/offers`, { token: rider.token }), 200);
+      const offer = data.offers.find(o => o.order_id === order.id);
+      if (offer) return { rider, offer };
+    }
+    await sleep(500);
+  }
+  throw new Error('No demo rider was offered this order. Another rider on this server may be closer. Run it again.');
+}
+
+async function accept(rider, offer) {
+  return api('POST', `/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, { token: rider.token });
+}
+
+async function run() {
+  $('#run').disabled = true;
+  $('#askButton').disabled = true;
+  $('#steps').textContent = '';
+  $('#answer').textContent = '';
+  $('#state').textContent = 'Starting';
+  $('#eta').textContent = '';
+  $('#updates').textContent = '';
+  stream?.close();
+  clearInterval(keepAlive);
+  markers.forEach(m => m.remove());
+  updates = 0;
+  let current = step('Set up one restaurant, one customer and three riders');
+  try {
+    session = must(await api('POST', '/api/demo/session'), 200).data;
+    const { restaurant, customer, riders } = session;
+    markers = [pin(restaurant.at, restaurant.name, 'place'), pin(customer.at, 'Customer', 'place')];
+    map?.fitBounds([restaurant, customer, ...riders].map(a => [a.at.lat, a.at.lng]), { padding: [30, 30] });
+    for (const rider of riders) {
+      rider.at = { ...rider.at };
+      rider.pin = pin(rider.at, rider.name, 'rider');
+      markers.push(rider.pin);
+      must(await ping(rider), 200);
+    }
+    // A rider that is silent for 60 s goes offline, so idle riders keep reporting.
+    keepAlive = setInterval(() => riders.filter(r => !r.moving).forEach(ping), 4000);
+    current.log('POST /api/riders/:id/location → 200 for all three');
+    current.done();
+
+    current = step('Customer places an order');
+    const request = {
+      token: customer.token,
+      headers: { 'Idempotency-Key': 'demo-' + Date.now() + '-' + Math.random().toString(36).slice(2) },
+      body: {
+        restaurant_id: restaurant.id,
+        drop: customer.at,
+        items: [{ name: 'Paneer biryani', qty: 1, price: 249 }, { name: 'Masala chaas', qty: 2, price: 49 }]
+      }
+    };
+    const first = must(await api('POST', '/api/orders', request), 201);
+    order = first.data;
+    current.log(`POST /api/orders → 201, total ₹${order.total}`);
+    const again = must(await api('POST', '/api/orders', request), 200);
+    current.log(`Same request, same Idempotency-Key → 200, ${again.data.id === order.id ? 'same order' : 'A DIFFERENT ORDER'}`);
+    current.done();
+    stream = follow(customer.token);
+    $('#askButton').disabled = false;
+
+    current = step('Payment webhook');
+    const forged = await api('POST', '/api/payments/webhook', {
+      headers: { 'X-Signature': `t=${Math.floor(Date.now() / 1000)},v1=${'0'.repeat(64)}` },
+      body: { id: 'forged-' + Date.now(), type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } }
+    });
+    must(forged, 401);
+    current.log('Forged signature → 401, order stays unpaid');
+    const paid = must(await api('POST', `/api/demo/pay/${order.id}`, { token: customer.token }), 200).data;
+    current.log(`Signed payment.succeeded → accepted, duplicate: ${paid.first.duplicate}`);
+    current.log(`Same event replayed → accepted, duplicate: ${paid.replay.duplicate} (not applied twice)`);
+    current.done();
+
+    current = step('Restaurant accepts and cooks');
+    await sleep(1000);
+    await setStatus(current, restaurant, 'ACCEPTED');
+    await sleep(2000);
+    await setStatus(current, restaurant, 'READY');
+    current.done();
+
+    current = step('Dispatch offers the order to the nearest free rider');
+    const readyAt = Date.now();
+    let { rider, offer } = await nextOffer(null, 20);
+    current.log(`Offer to ${rider.name}, ${Math.round(metres(rider.at, restaurant.at))} m away, after ${((Date.now() - readyAt) / 1000).toFixed(1)} s`);
+    if ($('#ignore').checked) {
+      current.log(`${rider.name} does not answer. The offer closes after 30 s.`);
+      const late = { rider, offer };
+      ({ rider, offer } = await nextOffer(late.rider, 45));
+      current.log(`Offer moved to ${rider.name}, ${Math.round(metres(rider.at, restaurant.at))} m away`);
+      const refused = must(await accept(late.rider, late.offer), 409);
+      current.log(`${late.rider.name} accepts too late → 409 ${refused.data.error.code}`);
+    }
+    must(await accept(rider, offer), 200);
+    current.log(`${rider.name}: POST .../offers/:offerId/accept → 200`);
+    current.done();
+
+    current = step(`${rider.name} rides to the restaurant`);
+    await drive(rider, restaurant.at, 8);
+    await setStatus(current, rider, 'PICKED_UP');
+    current.done();
+
+    current = step(`${rider.name} delivers`);
+    await drive(rider, customer.at, 14);
+    await setStatus(current, rider, 'DELIVERED');
+    current.done();
+    $('#run').textContent = 'Run another order';
+  } catch (error) {
+    current.fail(error.message);
+  } finally {
+    clearInterval(keepAlive);
+    $('#run').disabled = false;
+  }
+}
+
+$('#run').addEventListener('click', run);
+
+$('#ask').addEventListener('submit', async event => {
+  event.preventDefault();
+  const answer = $('#answer');
+  answer.textContent = 'Checking the order…';
+  const result = await api('POST', '/api/support/ask',
+      { token: session.customer.token, body: { question: $('#question').value, order_id: order.id } });
+  if (result.status !== 200) {
+    answer.textContent = result.data?.error?.message ?? 'Support is not available right now';
+    return;
+  }
+  const data = result.data;
+  answer.textContent = data.answer;
+  const detail = document.createElement('small');
+  detail.textContent = `Written by: ${data.source === 'llm' ? 'AI model, checked against the order' : 'rules, no AI model'}. `
+      + `Read with: ${data.tool_calls.join(', ')}. Delay reason: ${data.delay_reason.replaceAll('_', ' ').toLowerCase()}.`;
+  answer.append(detail);
+});
+</script>
+</body>
+</html>

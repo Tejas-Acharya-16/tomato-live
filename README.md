@@ -3,6 +3,12 @@
 Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redis.
 API docs at `/docs`. Design notes in [ARCHITECTURE.md](ARCHITECTURE.md).
 
+**Live demo:** open `/` in a browser and press "Run a live order". It drives one order through the public
+API: a forged and a replayed payment, the nearest rider's offer, live tracking over SSE, and support.
+Tick "First rider ignores the offer" to watch the 30 s timeout and the refused late accept.
+It exists only with `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and
+stand in for the payment provider; that stand-in pays only orders of accounts the demo created.
+
 ## Run
 
 ```bash
@@ -19,6 +25,8 @@ Contract and hostile-input check (needs `EVAL_ENABLED=true`):
 `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow`
 
 Deploy to a fresh Ubuntu server with HTTPS: `./deploy/setup.sh <domain>`
+
+Deploy to Azure from Cloud Shell (creates the server too): `WEBHOOK_SECRET=... bash deploy/azure.sh`
 
 ## Test logins
 
@@ -58,13 +66,14 @@ The live deployment is still to be checked.
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportGuardTest`. Not yet run with an LLM key |
 | Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; batching by code review only |
+| Demo page | Full run and the ignored-offer run in headless Chrome, desktop and phone width (map tiles not loaded there) |
 
 ## Measured
 
 | What | Result | How |
 |---|---|---|
 | Orders assigned | 300 of 300 | `simulate.py`, 100 moving riders, 300 orders over 120 s |
-| Food ready to rider accepted | p50 0.6 s, p95 1.2 s | same run; simulated riders accept as soon as they see an offer |
+| Food ready to rider accepted | p50 0.7 s, p95 1.1 s | same run; simulated riders accept as soon as they see an offer |
 | Double assignments, capacity violations, server errors | 0 | same run |
 | Contract and hostile-input checks | 76 of 76 | `contract_check.py --slow` |
 
@@ -86,3 +95,4 @@ These are numbers from one machine with the database on it. They are not numbers
 |---|---|---|---|
 | 24 Dec | Claude | Designed the schema and wrote the first version of the code, tests and docs | (fill in) |
 | 25 Dec | Claude | Wrote the hostile checks, found the problems in the table above and fixed them | (fill in) |
+| 25 Dec | Claude | Built the demo page, its helper endpoints and the Azure deploy script | (fill in) |

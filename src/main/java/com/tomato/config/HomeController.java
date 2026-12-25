@@ -1,21 +1,32 @@
 package com.tomato.config;
 
+import java.net.URI;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class HomeController {
     private final JdbcClient db;
+    private final boolean demo;
 
-    public HomeController(JdbcClient db) {
+    public HomeController(JdbcClient db, @Value("${app.eval-enabled}") boolean demo) {
         this.db = db;
+        this.demo = demo;
     }
 
+    /** A browser gets the demo page; a program gets a small index of where to look. */
     @GetMapping("/")
-    Map<String, String> home() {
-        return Map.of("service", "tomato-live", "docs", "/docs", "health", "/health");
+    ResponseEntity<?> home(@RequestHeader(value = "Accept", defaultValue = "") String accept) {
+        if (demo && accept.contains("text/html")) {
+            return ResponseEntity.status(HttpStatus.FOUND).location(URI.create("/demo.html")).build();
+        }
+        return ResponseEntity.ok(Map.of("service", "tomato-live", "docs", "/docs", "health", "/health"));
     }
 
     @GetMapping("/health")

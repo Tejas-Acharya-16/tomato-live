@@ -29,6 +29,7 @@ public class AuthFilter extends OncePerRequestFilter {
         return !path.startsWith("/api/")
                 || path.startsWith("/api/auth/")
                 || path.equals("/api/eval/actors")
+                || path.equals("/api/demo/session") // creates the demo page's own test accounts
                 || path.equals("/api/payments/webhook"); // authenticated by its HMAC signature instead
     }
 

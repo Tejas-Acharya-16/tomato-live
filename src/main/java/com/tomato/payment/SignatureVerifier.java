@@ -40,6 +40,11 @@ public final class SignatureVerifier {
         if (Math.abs(nowSeconds - Long.parseLong(t)) > TOLERANCE_SECONDS) throw rejected("Signature timestamp is too old");
     }
 
+    /** The header a payment provider would send for this body. */
+    public static String header(String secret, long seconds, byte[] rawBody) {
+        return "t=" + seconds + ",v1=" + HexFormat.of().formatHex(hmac(secret, Long.toString(seconds), rawBody));
+    }
+
     static byte[] hmac(String secret, String t, byte[] rawBody) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

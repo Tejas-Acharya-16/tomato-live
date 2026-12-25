@@ -35,6 +35,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         int limit = 0;
         if (path.startsWith("/api/auth/")) limit = 60;
         else if (path.equals("/api/eval/actors")) limit = 120;
+        else if (path.equals("/api/demo/session")) limit = 20;
         else if (path.equals("/api/support/ask")) limit = 30;
         else if (path.equals("/api/orders") && req.getMethod().equals("POST")) limit = 600;
 
