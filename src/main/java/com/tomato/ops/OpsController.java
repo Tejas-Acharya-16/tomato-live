@@ -5,8 +5,8 @@ import com.tomato.auth.Role;
 import com.tomato.dispatch.OfferService;
 import com.tomato.dispatch.SurgeQueue;
 import com.tomato.order.Order;
-import com.tomato.order.OrderController;
 import com.tomato.order.OrderRepository;
+import com.tomato.order.OrderViews;
 import com.tomato.support.DelayClassifier;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -31,15 +31,15 @@ public class OpsController {
     private final OrderRepository orders;
     private final SurgeQueue queue;
     private final OfferService offers;
-    private final OrderController orderViews;
+    private final OrderViews views;
     private final LiveNumbers numbers;
 
-    public OpsController(OrderRepository orders, SurgeQueue queue, OfferService offers, OrderController orderViews,
+    public OpsController(OrderRepository orders, SurgeQueue queue, OfferService offers, OrderViews views,
                          LiveNumbers numbers) {
         this.orders = orders;
         this.queue = queue;
         this.offers = offers;
-        this.orderViews = orderViews;
+        this.views = views;
         this.numbers = numbers;
     }
 
@@ -75,8 +75,8 @@ public class OpsController {
 
     @Operation(summary = "Take a ready order away from a rider who never came, and find another")
     @PostMapping("/orders/{id}/reassign")
-    OrderController.View reassign(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user, @PathVariable UUID id) {
+    OrderViews.View reassign(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user, @PathVariable UUID id) {
         user.require(Role.ADMIN);
-        return orderViews.view(offers.takeBack(id));
+        return views.of(offers.takeBack(id));
     }
 }

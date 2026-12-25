@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -194,7 +195,7 @@ public class OrderService {
         if (total.signum() <= 0 || total.compareTo(MAX_AMOUNT) > 0) {
             throw invalid("Send items as [{\"name\",\"qty\",\"price\"}], or a total; the order total must be above 0 and at most 1000000");
         }
-        return total.setScale(2, java.math.RoundingMode.HALF_UP);
+        return total.setScale(2, RoundingMode.HALF_UP);
     }
 
     /**

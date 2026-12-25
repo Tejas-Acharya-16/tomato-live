@@ -4,7 +4,7 @@ import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
 import com.tomato.common.Point;
 import com.tomato.dispatch.OfferService;
-import com.tomato.order.OrderController;
+import com.tomato.order.OrderViews;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,12 +26,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class RiderController {
     private final LocationStore locations;
     private final OfferService offers;
-    private final OrderController orderViews;
+    private final OrderViews views;
 
-    public RiderController(LocationStore locations, OfferService offers, OrderController orderViews) {
+    public RiderController(LocationStore locations, OfferService offers, OrderViews views) {
         this.locations = locations;
         this.offers = offers;
-        this.orderViews = orderViews;
+        this.views = views;
     }
 
     @Operation(summary = "Report the rider's position", description = "Send it every 5 seconds. After 60 silent seconds the rider is offline.")
@@ -53,10 +53,10 @@ public class RiderController {
 
     @Operation(summary = "Accept an offer", description = "Repeating it is harmless. 409 OFFER_EXPIRED after the 30 seconds.")
     @PostMapping("/offers/{offerId}/accept")
-    OrderController.View accept(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
+    OrderViews.View accept(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                                 @PathVariable UUID id, @PathVariable UUID offerId) {
         self(user, id);
-        return orderViews.view(offers.accept(id, offerId));
+        return views.of(offers.accept(id, offerId));
     }
 
     private static void self(AuthUser user, UUID riderId) {
