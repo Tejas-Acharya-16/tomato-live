@@ -3,7 +3,7 @@
 Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redis.
 API docs at `/docs`. Design notes in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Live demo:** open https://tomato-live-01605010.eastasia.cloudapp.azure.com and press "Run a live order". It drives one order through the public
+**Live demo:** open https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com and press "Run a live order". It drives one order through the public
 API: a forged and a replayed payment, the nearest rider's offer, live tracking over SSE, and support.
 Tick "First rider ignores the offer" to watch the 30 s timeout and the refused late accept.
 It exists only with `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and
@@ -64,7 +64,7 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `contract_check.py --slow`, simulator |
 | M5 SSE tracking with a falling ETA | `contract_check.py` |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
-| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. Not yet run with a real LLM key |
+| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link: 6 of 6 answered by Gemini, including a Hinglish question and two trick questions |
 | Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; `BatchingTest` |
 | Demo page | Full run and the ignored-offer run in headless Chrome, desktop and phone width; full run on the live link |
 
@@ -73,7 +73,7 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | What | Live link | Local machine |
 |---|---|---|
 | Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
-| Food ready to rider accepted, same run | p50 1.4 s, p95 2.2 s | p50 0.7 s, p95 1.1 s |
+| Food ready to rider accepted, same run | p50 0.9 s, p95 1.4 s | p50 0.7 s, p95 1.1 s |
 | Double assignments, capacity violations, errors | 0 | 0 |
 | Contract and hostile-input checks (`contract_check.py --slow`) | 76 of 76 | 76 of 76 |
 
@@ -98,3 +98,4 @@ Azure Cloud Shell, where the script ran, and the server.
 | 25 Dec | Claude | Wrote the hostile checks, found the problems in the table above and fixed them | (fill in) |
 | 25 Dec | Claude | Built the demo page, its helper endpoints and the Azure deploy script | (fill in) |
 | 25 Dec | Claude | Wrote the batching and AI conversation tests, relaxed an over-strict check on AI answers, isolated the tests | (fill in) |
+| 25 Dec | Claude | Found that Gemini refuses calls from the Hong Kong region, moved the deployment to India, re-ran all checks | (fill in) |
