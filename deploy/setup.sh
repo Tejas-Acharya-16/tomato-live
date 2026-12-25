@@ -14,6 +14,12 @@ fi
 wait_lock="-o DPkg::Lock::Timeout=300" # a new server may still be installing its own updates
 command -v docker >/dev/null || { sudo apt-get $wait_lock update && sudo apt-get $wait_lock install -y docker.io docker-compose-v2; }
 
+# Security updates may restart Docker at any hour. With this the containers keep running meanwhile.
+if [ ! -f /etc/docker/daemon.json ]; then
+  echo '{"live-restore": true}' | sudo tee /etc/docker/daemon.json >/dev/null
+  sudo systemctl reload docker
+fi
+
 if [ ! -f .env ]; then
   domain=${1:?usage: ./deploy/setup.sh <domain that points at this server>}
   : "${WEBHOOK_SECRET:?set WEBHOOK_SECRET to the value in the problem statement}"
@@ -53,4 +59,7 @@ for server in app:8080 app-2:8081; do
 done
 compose up -d caddy
 compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+# Every deploy leaves an old image and build files behind, until the disk is full.
+sudo docker image prune -f >/dev/null
+sudo docker builder prune -f --keep-storage 2GB >/dev/null 2>&1 || true
 echo "Up. Open https://$(grep '^DOMAIN=' .env | cut -d= -f2)/docs"

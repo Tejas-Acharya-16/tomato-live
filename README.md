@@ -72,6 +72,9 @@ Tests (need Postgres and Redis): `docker compose up -d postgres redis && DB_PASS
 
 Load simulator (100 moving riders, 300 orders): `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080`
 
+Riders who ignore offers, accept too late, tap from four phones or steal offers:
+`WEBHOOK_SECRET=... python3 scripts/odd_riders.py http://localhost:8080`
+
 Location write speed: `java scripts/PingLoad.java http://localhost:8080`
 
 Contract and hostile-input check (needs `EVAL_ENABLED=true`):
@@ -144,7 +147,7 @@ Then one of them is killed in the middle of 100 orders.
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | Refunds: once per order, tried again after a failure, also when the money arrives after the cancellation | `RefundTest`, `contract_check.py` |
 | "My orders": own orders only, stable pages, filter by status | `contract_check.py` |
-| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini. With `--late`, 9 of 9 and then the true reason for an order that nobody had taken for 2 minutes; the nine include a trick question in Hinglish and two about the refund of a cancelled order |
+| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `AnswerCheckTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini. With `--late`, 9 of 9 and then the true reason for an order that nobody had taken for 2 minutes; the nine include a trick question in Hinglish and two about the refund of a cancelled order |
 | Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest`, `RateLimiterTest` |
 | A crash loses nothing | `simulate.py` through the load balancer while a server is killed: on every push to GitHub, and `crash_test.sh` on the live link |
 | Demo page | Dinner rush, single order, all nine attacks and switching between them in headless Chrome, desktop and phone width |
@@ -196,6 +199,9 @@ In the 10-second burst there are more orders than free places for a while, and o
 | Food that had been cooking for 85 minutes was "2 minutes away" | A countdown with a floor | Once late, expect another quarter of the time already taken |
 | A rider with a valid token got a 401, about once in four restarts | The JWT library loads its JSON parts on first use, and two first requests at the same moment broke that. The filter called every exception "invalid token" | One thread loads them at startup, and only a bad token is a 401. 26 restarts under load without one |
 | With two servers, the demo's payment was refused half the time | Its customers were remembered in one server's memory | They are in Redis |
+| A NUL character in a name, a sign-in, an item or a payment id gave a 500 | JSON allows it, PostgreSQL does not | What PostgreSQL calls a "data exception" is answered with 400, in one place |
+| `{"status": 1}` accepted an order | Jackson read the number as a position in the list of states | Numbers are refused, and the error lists what is allowed |
+| A URL with `%00` got an HTML error page | Tomcat refuses it before Spring sees it | Tomcat's own errors use the same JSON |
 | No security headers | Nobody had looked | Set on every reply, checked from outside |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
@@ -218,6 +224,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 25 Dec | Added refunds through a queue and the order list, with their tests and a ninth attack |
 | 25 Dec | Rewrote the assistant's instructions so that it talks in everyday words, extended its Hindi checks to refunds |
 | 26 Dec | Added a second live server, a load balancer and deploys without downtime, killed servers under load and fixed the two problems this showed, replaced the rate limiter, added the numbers for operations |
+| 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
