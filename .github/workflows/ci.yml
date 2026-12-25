@@ -17,13 +17,17 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: mvn -B verify
-      # Starts the real jar and attacks it from outside, the same way the live link is checked.
+      # Starts the real jar twice and attacks it from outside. Orders are followed on the second server.
       - name: Contract and hostile-input check
         env:
           EVAL_ENABLED: "true"
           WEBHOOK_SECRET: ci-only-value
         run: |
+          export JWT_SECRET=$(openssl rand -hex 32)
           java -jar target/tomato-live.jar > app.log 2>&1 &
-          for i in $(seq 1 60); do curl -fs localhost:8080/health && break; sleep 2; done
-          python3 scripts/contract_check.py || { tail -100 app.log; exit 1; }
+          PORT=8081 java -jar target/tomato-live.jar > app2.log 2>&1 &
+          for port in 8080 8081; do
+            for i in $(seq 1 60); do curl -fs localhost:$port/health && break; sleep 2; done
+          done
+          python3 scripts/contract_check.py --track-from http://localhost:8081 || { tail -100 app.log app2.log; exit 1; }
           bash scripts/tour.sh http://localhost:8080 | tee tour.log; grep -q '"DELIVERED"' tour.log

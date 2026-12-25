@@ -16,7 +16,7 @@ QUESTIONS = [
 ]
 
 if __name__ == "__main__":
-    c.args = argparse.Namespace(base=sys.argv[1].rstrip("/"), secret=os.environ["WEBHOOK_SECRET"])
+    c.args = argparse.Namespace(base=sys.argv[1].rstrip("/"), secret=os.environ["WEBHOOK_SECRET"], track_from=None)
     group = c.actors(riders=1)
     rider, customer = group["riders"][0], group["customers"][0]
     c.ping(rider, group["near"]["lat"] + 0.02, group["near"]["lng"])

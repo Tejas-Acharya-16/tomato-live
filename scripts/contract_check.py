@@ -3,6 +3,7 @@
 
     python3 scripts/contract_check.py --base http://localhost:8080
     python3 scripts/contract_check.py --base https://<live-link> --slow   # adds the 30 s and 60 s timers
+    python3 scripts/contract_check.py --base http://localhost:8080 --track-from http://localhost:8081   # two servers
 
 Needs EVAL_ENABLED=true on the server. Reads WEBHOOK_SECRET from the environment.
 """
@@ -50,7 +51,7 @@ class Stream:
     """Reads a server-sent-event stream on its own thread."""
 
     def __init__(self, path, token):
-        url = urlsplit(args.base)
+        url = urlsplit(args.track_from or args.base)
         cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
         self.conn = cls(url.netloc, timeout=45)
         self.conn.request("GET", path, headers={"Authorization": "Bearer " + token, "Accept": "text/event-stream"})
@@ -336,6 +337,8 @@ def dispatch_checks():
 
 def nearest_checks():
     """A test knows only `near`, so that is where the food must be. The far rider pings first and is north, east, ..."""
+    s, b = call("POST", "/api/eval/actors", {"riders": 1, "restaurants": 1, "customers": 1})
+    check("M4", "test accounts can be made without `near`", s == 200 and len(b.get("riders", [])) == 1, (s, b))
     wrong = []
     for d_lat, d_lng in ((0.004, 0), (0, 0.004), (-0.004, 0), (0, -0.004)):
         group = actors(riders=2)
@@ -497,6 +500,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", default="http://localhost:8080")
     parser.add_argument("--slow", action="store_true")
+    parser.add_argument("--track-from", help="follow orders on this second server, while --base gets all other calls")
     args = parser.parse_args()
     args.base = args.base.rstrip("/")
     args.secret = os.environ.get("WEBHOOK_SECRET") or sys.exit("set WEBHOOK_SECRET to the server's value")
