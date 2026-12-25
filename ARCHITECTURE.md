@@ -1,32 +1,20 @@
 # Architecture
 
 ```mermaid
-flowchart LR
-  C[Customer] -->|orders| LB
-  R[Restaurant] -->|status| LB
-  D[Rider] -->|ping every 5 s, accept| LB
+%%{init: {"flowchart": {"nodeSpacing": 30, "rankSpacing": 50}}}%%
+flowchart TB
+  U["Customer, restaurant, rider"] -->|HTTPS| LB
   P[Payment provider] -->|signed webhook| LB
-  LB[Load balancer] --> API
+  LB[Load balancer] --> servers
 
-  subgraph rules [Two equal servers]
-    API[API]
-    W[Dispatch workers]
-    T[Live tracking and ETA]
+  subgraph servers [Two equal servers, each doing all of this]
+    direction LR
+    W[Dispatch workers] ~~~ A[API] ~~~ T[Live tracking, ETA] ~~~ S[AI support]
   end
-  API -->|order + job, one transaction| PG[(PostgreSQL)]
-  API -->|position, one script| RD[(Redis)]
-  W -->|SKIP LOCKED jobs, offers| PG
-  W -->|who is near| RD
-  RD -->|order changed, rider moved| T
-  T -->|SSE to the customer| C
 
-  subgraph words [AI only finds the words]
-    S[Support]
-    G[Gemini]
-  end
-  C -->|where is my order?| S
-  S <-->|3 read-only tools| G
-  S -->|reads this order only| PG
+  servers -->|"orders, jobs, offers<br>row locks, SKIP LOCKED"| PG[(PostgreSQL)]
+  servers <-->|"rider positions, who is near<br>one Lua script, pub/sub"| RD[(Redis)]
+  servers <-->|"finds the words only<br>3 read-only tools"| G[Gemini]
 ```
 
 ## Data model
@@ -63,6 +51,36 @@ An admin may do any step the state machine allows. Moving somebody else's order 
    then runs `UPDATE riders ... WHERE active_orders < capacity`.
 3. The dispatcher locks the rider and counts load plus open offers before offering.
 4. Unique indexes and the CHECK constraint back this up if the code is ever wrong.
+
+From "food is ready" to an accepted offer, on time and too late:
+
+```mermaid
+%%{init: {"sequence": {"actorMargin": 30, "width": 120, "messageMargin": 30, "mirrorActors": false}}}%%
+sequenceDiagram
+  participant D as Rider
+  participant A as API
+  participant P as PostgreSQL
+  participant W as Worker
+  Note over A: restaurant says READY
+  A->>P: new status + job,<br/>one transaction
+  A-->>W: wake up, after the commit
+  rect rgba(128, 128, 160, 0.18)
+    Note over P,W: one transaction
+    W->>P: claim the job (SKIP LOCKED),<br/>lock the order
+    W->>W: who is near? (Redis)
+    W->>P: lock the nearest free rider,<br/>write the offer
+  end
+  alt accept within 30 s
+    D->>A: accept
+    A->>P: lock order, check offer,<br/>take a place if one is free
+    A-->>D: 200
+  else accept too late
+    W->>P: offer EXPIRED,<br/>ask the next rider
+    D->>A: accept
+    A->>P: lock order, check offer
+    A-->>D: 409 OFFER_EXPIRED
+  end
+```
 
 ## Refunds
 
