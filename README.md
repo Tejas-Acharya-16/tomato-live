@@ -77,12 +77,13 @@ Location write speed: `java scripts/PingLoad.java http://localhost:8080`
 Contract and hostile-input check (needs `EVAL_ENABLED=true`):
 `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow`
 
-Is the live link healthy? `bash scripts/live_check.sh https://<live-link>` (GitHub runs it every 3 hours)
+Is the live link healthy? `bash scripts/live_check.sh https://<live-link>` (GitHub runs it every 2 hours)
 
 Kill one of the two live servers in the middle of 300 orders: `bash scripts/crash_test.sh https://<live-link> ssh <user>@<address>`
 
 Deploy to a fresh Ubuntu server (4 GB) with HTTPS and two servers behind a load balancer: `./deploy/setup.sh <domain>`.
-Running it again replaces one server at a time, so the link stays up.
+Running it again replaces one server at a time, so the link stays up. See for yourself:
+`bash scripts/watch_deploy.sh https://<live-link> bash deploy/azure.sh`
 
 Deploy to Azure from Cloud Shell (creates the server too): `WEBHOOK_SECRET=... bash deploy/azure.sh`
 
@@ -129,7 +130,7 @@ Errors always look like `{"error":{"code":"...","message":"..."}}`.
 
 ## Feature status
 
-Checked on 25 Dec 2026 on the live link (one Azure VM, 2 vCPU, 4 GB) and on a local Linux machine.
+Checked on 25 and 26 Dec 2026 on the live link (one Azure VM, 2 vCPU, 4 GB, two app servers since the 26th) and on a local Linux machine.
 Every push also runs the tests and `contract_check.py` on GitHub, with two servers: calls go to one, tracking to the other.
 Then one of them is killed in the middle of 100 orders.
 
@@ -158,7 +159,8 @@ Then one of them is killed in the middle of 100 orders.
 | The same 300 orders within 10 s | 300 of 300, p95 4.8 and 6.6 s in two runs | 300 of 300, p95 3.1 s |
 | 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.0 s |
 | Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
-| Contract and hostile-input checks (`contract_check.py --slow`) | 100 of 100 | 100 of 100, also with tracking on a second server |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 102 of 102 | 102 of 102, also with tracking on a second server |
+| 300 orders, one of the two servers killed after a minute (`crash_test.sh`) | 300 of 300, 0 errors seen by clients, p95 1.3 s, the server back after 9 s | 300 of 300, 0 errors, with the other server restarted in the same run |
 | Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
 | Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | 3,858 and 4,318 in two runs of 60 s, p99 under 56 ms | 5,962, p99 34 ms |
 | Machine rebooted without warning | back in 22 s by itself | not run |
@@ -214,6 +216,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 25 Dec | Scored the project as a strict judge would, fixed the ETA, checked Hindi answers, added security headers and race checks, measured pings on the live server |
 | 25 Dec | Added refunds through a queue and the order list, with their tests and a ninth attack |
 | 25 Dec | Rewrote the assistant's instructions so that it talks in everyday words, extended its Hindi checks to refunds |
+| 26 Dec | Added a second live server, a load balancer and deploys without downtime, killed servers under load and fixed the two problems this showed, replaced the rate limiter, added the numbers for operations |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.

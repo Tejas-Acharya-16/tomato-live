@@ -1,6 +1,6 @@
 name: live link
 on:
-  schedule: [{ cron: "23 */3 * * *" }]
+  schedule: [{ cron: "41 */2 * * *" }]
   workflow_dispatch:
 jobs:
   check:
