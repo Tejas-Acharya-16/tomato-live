@@ -9,9 +9,9 @@ Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redi
 **[API docs](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com/docs)** ·
 **[Design notes](ARCHITECTURE.md)**
 
-[![The dinner rush on the live link: tickets, riders on a map of Bengaluru, and the running count of double assignments, which is zero](docs/dinner-rush.jpg)](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)
+[![The live link: a map of Hyderabad with riders and restaurants, order tickets above it, and below it the count of orders at each step. Orders given to two riders: 0](docs/dinner-rush.jpg)](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)
 
-<sub>The live link, 15 seconds into a dinner rush. Map data © OpenStreetMap contributors.</sub>
+<sub>The live link, 17 seconds after opening it. Map data © OpenStreetMap contributors.</sub>
 
 The page starts by itself:
 
