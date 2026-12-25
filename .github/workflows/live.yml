@@ -6,5 +6,5 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: bash scripts/live_check.sh https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com

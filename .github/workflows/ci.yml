@@ -13,8 +13,8 @@ jobs:
         image: redis:7
         ports: ["6379:6379"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: mvn -B verify
       # Starts the real jar twice and attacks it from outside. Orders are followed on the second server.
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     env: { WEBHOOK_SECRET: ci-only-value }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Run it as the README says
         run: |
           cp .env.example .env
@@ -54,7 +54,6 @@ jobs:
       - name: Set it up as a server, then deploy again without a failed request
         run: |
           docker compose down -v; rm .env
-          sudo ss -ltnp 'sport = :80 or sport = :443'
           ./deploy/setup.sh localhost
           curl -fsk https://localhost/docs -L -o /dev/null
           (while :; do curl -sk -o /dev/null -m 10 -w '%{http_code}\n' https://localhost/health; sleep 0.1; done > answers.log) & watcher=$!

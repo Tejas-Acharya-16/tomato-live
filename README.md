@@ -9,9 +9,9 @@ Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redi
 **[API docs](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com/docs)** ·
 **[Design notes](ARCHITECTURE.md)**
 
-[![The live link: a map of Hyderabad with riders and restaurants, order tickets above it, and below it the count of orders at each step. Orders given to two riders: 0](docs/dinner-rush.jpg)](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)
+[![The demo page. First a dinner rush on a map: 30 orders placed, 30 delivered, 0 given to two riders. Then nine attacks on the API, each stamped Held](docs/demo.gif)](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)
 
-<sub>The live link, 17 seconds after opening it. Map data © OpenStreetMap contributors.</sub>
+<sub>One dinner rush, then "Run all nine" attacks. Filmed on a test machine running this repo with two servers, played about three times faster. Map data © OpenStreetMap contributors.</sub>
 
 ```mermaid
 flowchart LR
@@ -85,7 +85,8 @@ Is the live link healthy? `bash scripts/live_check.sh https://<live-link>` (GitH
 Kill one of the two live servers in the middle of 300 orders: `bash scripts/crash_test.sh https://<live-link> ssh <user>@<address>`
 
 Deploy to a fresh Ubuntu server (4 GB) with HTTPS and two servers behind a load balancer: `./deploy/setup.sh <domain>`.
-Running it again replaces one server at a time, so the link stays up. See for yourself:
+Running it again replaces one server at a time, so the link stays up. On every push GitHub follows this README on a
+clean machine, up to this step, and fails if one request fails during the second deploy. Watch it on the live link:
 `bash scripts/watch_deploy.sh https://<live-link> bash deploy/azure.sh`
 
 Deploy to Azure from Cloud Shell (creates the server too): `WEBHOOK_SECRET=... bash deploy/azure.sh`
