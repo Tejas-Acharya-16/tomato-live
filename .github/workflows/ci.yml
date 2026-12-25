@@ -61,4 +61,7 @@ jobs:
           ./deploy/setup.sh localhost
           kill $watcher; sort answers.log | uniq -c; ! grep -v '^200$' answers.log
       - if: failure()
-        run: docker compose --profile prod logs --tail 80
+        run: |
+          sudo ss -tanp | grep -E ':(80|443) ' || true
+          docker version --format '{{.Server.Version}}'; cat /etc/docker/daemon.json
+          docker compose --profile prod logs --tail 80
