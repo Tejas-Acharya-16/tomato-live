@@ -28,6 +28,7 @@ springdoc:
     path: /docs
 
 app:
+  server-name: ${SERVER_NAME:server-1}
   jwt-secret: ${JWT_SECRET:}
   webhook-secret: ${WEBHOOK_SECRET:}
   eval-enabled: ${EVAL_ENABLED:false}

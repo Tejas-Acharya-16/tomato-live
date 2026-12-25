@@ -25,9 +25,14 @@ jobs:
         run: |
           export JWT_SECRET=$(openssl rand -hex 32)
           java -jar target/tomato-live.jar > app.log 2>&1 &
-          PORT=8081 java -jar target/tomato-live.jar > app2.log 2>&1 &
+          SERVER_NAME=server-2 PORT=8081 java -jar target/tomato-live.jar > app2.log 2>&1 & second=$!
           for port in 8080 8081; do
             for i in $(seq 1 60); do curl -fs localhost:$port/health && break; sleep 2; done
           done
           python3 scripts/contract_check.py --track-from http://localhost:8081 || { tail -100 app.log app2.log; exit 1; }
           bash scripts/tour.sh http://localhost:8080 | tee tour.log; grep -q '"DELIVERED"' tour.log
+          # One server is killed in the middle of 100 orders. Nobody may notice.
+          docker run -d --network host -e DOMAIN=http://localhost:8000 -e UPSTREAMS="127.0.0.1:8080 127.0.0.1:8081" \
+            -v "$PWD/deploy/caddy:/etc/caddy:ro" caddy:2
+          (sleep 25; kill -9 $second) &
+          python3 scripts/simulate.py --riders 40 --orders 100 --seconds 40 http://localhost:8000

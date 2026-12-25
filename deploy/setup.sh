@@ -35,10 +35,22 @@ elif [ -n "${LLM_API_KEY:-}" ]; then
   sed -i "s|^LLM_API_KEY=.*|LLM_API_KEY=$LLM_API_KEY|" .env
 fi
 
-sudo docker compose --profile prod up -d --build
-echo "Waiting for the API..."
-for _ in $(seq 1 90); do
-  curl -fs http://127.0.0.1:8080/health >/dev/null && { echo "Up. Open https://$(grep '^DOMAIN=' .env | cut -d= -f2)/docs"; exit 0; }
-  sleep 2
+compose() { sudo docker compose --profile prod "$@"; }
+
+# One server at a time, so the other one keeps answering. For a moment the old code runs on the new tables,
+# so a migration may add things but never rename or remove what the running version still uses.
+compose build app
+for server in app:8080 app-2:8081; do
+  name=${server%:*}
+  echo "Starting $name..."
+  compose up -d "$name"
+  for try in $(seq 1 91); do
+    curl -fs "http://127.0.0.1:${server#*:}/health" >/dev/null && break
+    [ "$try" -le 90 ] || { echo "$name did not start, the other server still runs the old version. Logs:"; compose logs --tail 50 "$name"; exit 1; }
+    sleep 2
+  done
+  sleep 3 # the load balancer looks every 2 s
 done
-echo "The API did not start. Logs:"; sudo docker compose logs --tail 50 app; exit 1
+compose up -d caddy
+compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+echo "Up. Open https://$(grep '^DOMAIN=' .env | cut -d= -f2)/docs"

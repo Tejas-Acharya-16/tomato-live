@@ -142,4 +142,4 @@ if wait:
     print(f"ready -> accepted: p50 {wait[len(wait) // 2]:.1f}s, p95 {wait[int(len(wait) * .95)]:.1f}s")
 print(f"double-assignment or capacity violations: {len(violations)} {violations[:3]}")
 print("errors:", dict(errors.most_common(8)) or "none")
-raise SystemExit(1 if violations else 0)
+raise SystemExit(1 if violations or errors or len(mine()) < args.orders else 0)

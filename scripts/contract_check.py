@@ -390,6 +390,8 @@ def dispatch_checks():
     check("M4", "only the assigned rider can pick up", s in (403, 404), (s, b))
     s, b = call("POST", f"/api/ops/orders/{order['id']}/reassign", token=near["token"])
     check("M1", "only an admin can reassign an order", is_error(s, b, 403), (s, b))
+    s, b = call("GET", "/api/ops/now", token=group["riders"][0]["token"])
+    check("M1", "only an admin can read the operations numbers", is_error(s, b, 403), (s, b))
     s, b = status(order, near, "PICKED_UP")
     check("M2", "assigned rider picks up", s == 200, (s, b))
     s, b = status(order, near, "DELIVERED")
@@ -637,6 +639,8 @@ def abuse_checks():
         codes = list(pool.map(
             lambda _: call("POST", "/%61pi/auth/login", {"email": "nobody@example.com", "password": "x"})[0], range(150)))
     check("BONUS", "rate limit cannot be dodged by encoding the path", 429 in codes or set(codes) <= {400, 404}, set(codes))
+    passed = len([c for c in codes if c != 429])
+    check("BONUS", "a burst cannot use the limit of two minutes", passed <= 75, f"{passed} of 150 sign-ins passed, 60 a minute are allowed")
 
 
 if __name__ == "__main__":

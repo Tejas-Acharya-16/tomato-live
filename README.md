@@ -15,12 +15,13 @@ Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redi
 
 ```mermaid
 flowchart LR
-  C[Customer] -->|orders| API
-  R[Restaurant] -->|status| API
-  D[Rider] -->|ping every 5 s, accept| API
-  P[Payment provider] -->|signed webhook| API
+  C[Customer] -->|orders| LB
+  R[Restaurant] -->|status| LB
+  D[Rider] -->|ping every 5 s, accept| LB
+  P[Payment provider] -->|signed webhook| LB
+  LB[Load balancer] --> API
 
-  subgraph rules [Plain code decides]
+  subgraph rules [Two equal servers]
     API[API]
     W[Dispatch workers]
     T[Live tracking and ETA]
@@ -46,6 +47,8 @@ The page starts by itself:
 - **The dinner rush:** 30 orders and 12 riders in under a minute, with every step counted. At the end the page
   reads each order back from the server and checks that exactly one rider had it.
 - **Follow one order:** every call written out, live tracking over SSE, and support.
+- **This link, right now:** riders online, orders waiting, time to the first offer, and which of the two servers
+  answered (`GET /api/ops/now` and the `X-Served-By` header).
 - **Try to break it:** nine attacks, one click each: ten equal orders at once, 24 taps on one offer by three
   riders, an accept after 30 s, a forged and a repeated payment, five cancellations at once, an unpaid order,
   a stranger, and a lie for the AI.
@@ -76,7 +79,10 @@ Contract and hostile-input check (needs `EVAL_ENABLED=true`):
 
 Is the live link healthy? `bash scripts/live_check.sh https://<live-link>` (GitHub runs it every 3 hours)
 
-Deploy to a fresh Ubuntu server with HTTPS: `./deploy/setup.sh <domain>`
+Kill one of the two live servers in the middle of 300 orders: `bash scripts/crash_test.sh https://<live-link> ssh <user>@<address>`
+
+Deploy to a fresh Ubuntu server (4 GB) with HTTPS and two servers behind a load balancer: `./deploy/setup.sh <domain>`.
+Running it again replaces one server at a time, so the link stays up.
 
 Deploy to Azure from Cloud Shell (creates the server too): `WEBHOOK_SECRET=... bash deploy/azure.sh`
 
@@ -92,7 +98,7 @@ On the live link the password is `tomato-demo-2026` (test accounts only).
 |---|---|
 | Order batching | Run the dinner rush: the bill at the end counts trips that carried two orders at once. Or give one rider two ready orders with drops under 1.5 km apart |
 | Surge-aware dispatch | `GET /api/ops/surge` (admin token) during a rush: waiting orders against online riders. From 5 waiting orders, drops up to 3 km apart are batched |
-| Rate limiting | Send more than 60 sign-ins in one minute: 429 with `Retry-After`. A made-up `X-Forwarded-For` does not help |
+| Rate limiting | Send more than 60 sign-ins in one minute: 429, and `Retry-After` says exactly how long. The minute slides, so there is no second burst when the clock strikes. A made-up `X-Forwarded-For` does not help |
 
 ## Request bodies
 
@@ -125,6 +131,7 @@ Errors always look like `{"error":{"code":"...","message":"..."}}`.
 
 Checked on 25 Dec 2026 on the live link (one Azure VM, 2 vCPU, 4 GB) and on a local Linux machine.
 Every push also runs the tests and `contract_check.py` on GitHub, with two servers: calls go to one, tracking to the other.
+Then one of them is killed in the middle of 100 orders.
 
 | Item | How it was checked |
 |---|---|
@@ -137,7 +144,8 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | Refunds: once per order, tried again after a failure, also when the money arrives after the cancellation | `RefundTest`, `contract_check.py` |
 | "My orders": own orders only, stable pages, filter by status | `contract_check.py` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini. With `--late`, 9 of 9 and then the true reason for an order that nobody had taken for 2 minutes; the nine include a trick question in Hinglish and two about the refund of a cancelled order |
-| Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
+| Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest`, `RateLimiterTest` |
+| A crash loses nothing | `simulate.py` through the load balancer while a server is killed: on every push to GitHub, and `crash_test.sh` on the live link |
 | Demo page | Dinner rush, single order, all nine attacks and switching between them in headless Chrome, desktop and phone width |
 
 ## Measured
@@ -183,6 +191,8 @@ In the 10-second burst there are more orders than free places for a while, and o
 | A ready order waited up to 0.3 s for its first offer | Workers slept between two looks at an empty queue | The commit wakes a worker; p95 went from 0.29 s to 0.01 s |
 | Two customers on one trip got the same ETA, 158 s, though the second waits three times as long | The ETA knew only one order | It follows the rider's stops; the second one's time falls when the first is delivered |
 | Food that had been cooking for 85 minutes was "2 minutes away" | A countdown with a floor | Once late, expect another quarter of the time already taken |
+| A rider with a valid token got a 401, about once in four restarts | The JWT library loads its JSON parts on first use, and two first requests at the same moment broke that. The filter called every exception "invalid token" | One thread loads them at startup, and only a bad token is a 401. 26 restarts under load without one |
+| With two servers, the demo's payment was refused half the time | Its customers were remembered in one server's memory | They are in Redis |
 | No security headers | Nobody had looked | Set on every reply, checked from outside |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 

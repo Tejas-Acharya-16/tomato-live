@@ -2,12 +2,13 @@
 
 ```mermaid
 flowchart LR
-  C[Customer] -->|orders| API
-  R[Restaurant] -->|status| API
-  D[Rider] -->|ping every 5 s, accept| API
-  P[Payment provider] -->|signed webhook| API
+  C[Customer] -->|orders| LB
+  R[Restaurant] -->|status| LB
+  D[Rider] -->|ping every 5 s, accept| LB
+  P[Payment provider] -->|signed webhook| LB
+  LB[Load balancer] --> API
 
-  subgraph rules [Plain code decides]
+  subgraph rules [Two equal servers]
     API[API]
     W[Dispatch workers]
     T[Live tracking and ETA]
@@ -97,10 +98,26 @@ reach, both in one transaction, so no other worker can hand that space to a newe
 From 5 waiting orders ("surge") drops may be 3 km apart and still be batched,
 instead of 1.5 km. `GET /api/ops/surge` shows demand against online riders.
 
+## Two servers
+
+Caddy ends HTTPS and shares the requests between two equal servers (`deploy/caddy/Caddyfile`). No server keeps
+anything that another one needs: orders, jobs and offers are in PostgreSQL, positions, limits and messages in Redis.
+
+- **A server dies:** the first request that cannot reach it goes to the other one, also when the first had already
+  read it. That is safe because every POST may arrive twice: orders have an `Idempotency-Key`, payments an event id,
+  and accepts and status changes are checked under the order's lock. Docker starts the dead server again.
+- **A deploy** replaces one server, waits until it answers, then replaces the other. For a moment old code runs on
+  new tables, so a migration may add things but not rename or remove what is still in use.
+- **Tracking streams** of a server that stops are cut. A browser reconnects by itself, reaches the other server and
+  gets the current state first.
+
+PostgreSQL, Redis and the machine itself are still single. The next step is a managed database with a standby.
+
 ## Limits on untrusted input
 
 Bodies over 64 KB get 413. Money is range-checked before arithmetic. Rate limits apply to sign-in,
 test-actor creation, support questions and order creation, and fail open if Redis is down.
+The minute slides (`RateLimiter`): this minute's count plus the part of the last one that still overlaps.
 An LLM answer is thrown away if it names a stage the order has not reached, or quotes a number of
 minutes that no tool returned.
 
@@ -108,7 +125,8 @@ minutes that no tool returned.
 
 | Failure | What happens |
 |---|---|
-| A server is killed | Its open transactions roll back, so its jobs are still queued. Another server or the restarted one takes them |
+| A server is killed | Its open transactions roll back, so its jobs are still queued and the other server takes them. Requests go to the other server at once |
+| Dispatch gets slow or stuck | `GET /api/ops/now`: `queue_behind_seconds` grows. Above a few seconds, wake somebody up |
 | Redis is down | Orders, payments and status changes still work, without rider positions. Pings and dispatch answer 503 or wait, and recover by themselves |
 | Postgres is down | 503 after 5 s, not a hanging request |
 | One order always fails to dispatch | It is moved back 10 s each time, so it cannot block the orders behind it |
@@ -149,5 +167,5 @@ minutes that no tool returned.
   in the same round trip, and every server passes it on to its own streams. Next step: one channel per city,
   because now each server hears every ping.
 - Dispatch workers can run on many servers, because jobs are claimed with `SKIP LOCKED`.
-  Tested with two servers on one database, killing one of them under load.
-  GitHub runs the contract check on every push with two servers: calls go to one, tracking to the other.
+  The live link runs two. GitHub runs the contract check on every push with two servers, calls to one and tracking
+  to the other, and then kills one of them under load.

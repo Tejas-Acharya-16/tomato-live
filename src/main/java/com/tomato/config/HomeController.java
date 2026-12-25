@@ -19,10 +19,12 @@ import org.springframework.web.servlet.ModelAndView;
 public class HomeController {
     private final JdbcClient db;
     private final boolean demo;
+    private final String server;
 
-    public HomeController(JdbcClient db, @Value("${app.eval-enabled}") boolean demo) {
+    public HomeController(JdbcClient db, @Value("${app.eval-enabled}") boolean demo, @Value("${app.server-name}") String server) {
         this.db = db;
         this.demo = demo;
+        this.server = server;
     }
 
     /** A browser gets the demo page; a program gets a small index of where to look. */
@@ -46,6 +48,13 @@ public class HomeController {
     @GetMapping("/health")
     Map<String, String> health() {
         db.sql("SELECT 1").query(Integer.class).single();
-        return Map.of("status", "UP");
+        return Map.of("status", "UP", "server", server);
+    }
+
+    /** For the load balancer. Without the database: if that is down, moving to another server does not help. */
+    @Hidden
+    @GetMapping("/alive")
+    Map<String, String> alive() {
+        return Map.of("server", server);
     }
 }
