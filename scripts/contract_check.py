@@ -62,17 +62,12 @@ class Stream:
             threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
-        name = None
         try:
             for line in iter(self.response.readline, b""):
                 line = line.decode().rstrip("\r\n")
-                if line.startswith("event:"):
-                    name = line[6:].strip()
-                elif line.startswith("data:"):
-                    try:
-                        self.events.append((name, json.loads(line[5:])))
-                    except ValueError:
-                        self.events.append((name, line[5:]))
+                if line.startswith("data:"):
+                    data = json.loads(line[5:])  # a message that is not JSON ends the stream here and fails the check
+                    self.events.append((data.get("type"), data))
         except Exception:
             pass
         self.closed = True
@@ -191,6 +186,18 @@ def auth_checks():
     check("M1", "OpenAPI document is served with the wire field names",
           s == 200 and "restaurant_id" in text and "restaurantId" not in text, s)
     check("M1", "OpenAPI declares bearer auth", "bearer" in text, "no security scheme")
+    s, b = call("GET", "/openapi.json")
+    calls = [o for p, item in b.get("paths", {}).items() if p.startswith("/api/") for o in item.values()]
+    check("M1", "every endpoint is described, with its errors",
+          s == 200 and calls and all(o.get("summary") and "400" in o["responses"] for o in calls), (s, len(calls)))
+    url = urlsplit(args.base)
+    conn = (http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection)(url.netloc, timeout=10)
+    conn.request("OPTIONS", "/api/orders", headers={
+        "Origin": "https://example.com", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "authorization,content-type,idempotency-key"})
+    reply = conn.getresponse()
+    check("M1", "a web page on another site may call the API",
+          reply.status == 200 and reply.getheader("Access-Control-Allow-Origin") == "*", (reply.status, reply.getheaders()))
 
 
 def order_checks():
@@ -221,6 +228,10 @@ def order_checks():
                 raw=('{"restaurant_id":"%s","items":[{"qty":1,"price":1e100000000}]}' % restaurant["id"]).encode())
     check("M2", "an absurd price is rejected quickly", is_error(s, b, 400) and time.time() - started < 2,
           (s, b, round(time.time() - started, 1)))
+    s, b = place(customer, restaurant, items=[{"name": "dosa", "qty": 3}])
+    check("M2", "an item without a price gets the default price", s == 201 and b.get("total") == 300, (s, b))
+    s, b = place(customer, restaurant, items=[])
+    check("M2", "an order without items is 400", is_error(s, b, 400), (s, b))
     s, b = place(customer, restaurant, items=[{"qty": 1, "price": -5}])
     check("M2", "negative price is 400", is_error(s, b, 400), (s, b))
 
@@ -240,6 +251,7 @@ def order_checks():
     check("M2", "unknown status is 400", is_error(s, b, 400), (s, b))
     s, b = status(a, restaurant, "CANCELLED")
     check("M2", "restaurant can cancel an accepted order", s == 200 and b.get("status") == "CANCELLED", (s, b))
+    check("M6", "a paid order that is cancelled is marked for refund", b.get("refund_due") is True, b)
     s, b = status(a, restaurant, "READY")
     check("M2", "a cancelled order stays cancelled", is_error(s, b, 409), (s, b))
     s, b = call("GET", f"/api/orders/{a['id']}", token=other["token"])
@@ -322,6 +334,46 @@ def dispatch_checks():
     check("M2", "assigned rider delivers", s == 200, (s, b))
 
 
+def nearest_checks():
+    """A test knows only `near`, so that is where the food must be. The far rider pings first and is north, east, ..."""
+    wrong = []
+    for d_lat, d_lng in ((0.004, 0), (0, 0.004), (-0.004, 0), (0, -0.004)):
+        group = actors(riders=2)
+        near, far = group["riders"]
+        lat, lng = group["near"]["lat"], group["near"]["lng"]
+        ping(far, lat + 2 * d_lat, lng + 2 * d_lng)
+        ping(near, lat - d_lat, lng - d_lng)
+        order = ready_order(group)
+        if not wait_offer(near, order["id"]):
+            wrong.append((d_lat, d_lng))
+    check("M4", "nearest means nearest to `near`, in every direction", not wrong, wrong)
+
+
+def batching_checks():
+    group = actors(riders=2, customers=2)
+    busy, closer = group["riders"]
+    lat, lng = group["near"]["lat"], group["near"]["lng"]
+
+    def ready(customer, north):
+        _, order = place(group["customers"][customer], group["restaurants"][0], drop={"lat": lat + north, "lng": lng})
+        pay(order)
+        status(order, group["restaurants"][0], "ACCEPTED")
+        status(order, group["restaurants"][0], "READY")
+        return order
+
+    ping(busy, lat + 0.007, lng)
+    offer = wait_offer(busy, ready(0, 0.018)["id"])
+    accepted = offer and accept(busy, offer)[0] == 200
+    ping(closer, lat + 0.001, lng)
+    second = ready(1, 0.022)
+    check("BONUS", "batching: an order going the same way joins the rider already collecting there",
+          accepted and wait_offer(busy, second["id"]), offers(closer))
+    ping(closer, lat + 0.001, lng)
+    third = ready(1, -0.03)
+    check("BONUS", "batching: an order going the other way goes to the nearest rider",
+          wait_offer(closer, third["id"]), offers(busy))
+
+
 def tracking_checks():
     group = actors(riders=1, customers=2)
     rider = group["riders"][0]
@@ -343,7 +395,6 @@ def tracking_checks():
     accept(rider, offer)
     check("M5", "rider assignment is pushed",
           stream.wait(lambda e: e[0] == "status" and e[1].get("rider_id") == rider["id"]), stream.events)
-    # The restaurant is within 0.01 degrees of `near`, so both points are north of it and the second is closer.
     ping(rider, lat + 0.04, lng)
     first = stream.wait(lambda e: e[0] == "location")
     ping(rider, lat + 0.015, lng)
@@ -449,7 +500,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.base = args.base.rstrip("/")
     args.secret = os.environ.get("WEBHOOK_SECRET") or sys.exit("set WEBHOOK_SECRET to the server's value")
-    groups = [auth_checks, order_checks, webhook_checks, dispatch_checks, tracking_checks, support_checks, surge_checks]
+    groups = [auth_checks, order_checks, webhook_checks, dispatch_checks, nearest_checks, batching_checks, tracking_checks,
+              support_checks, surge_checks]
     if args.slow:
         groups.append(slow_checks)
     groups.append(abuse_checks)  # last: it uses up the login limit for one minute
