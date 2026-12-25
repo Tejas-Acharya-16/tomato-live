@@ -85,7 +85,7 @@
 const $ = selector => document.querySelector(selector);
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-const map = window.L ? L.map('map', { scrollWheelZoom: false }).setView([12.9712, 77.6420], 15) : null;
+const map = window.L ? L.map('map', { scrollWheelZoom: false }).setView([12.9698, 77.7500], 14) : null;
 if (map) {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
@@ -238,6 +238,7 @@ async function run() {
     }
     // A rider that is silent for 60 s goes offline, so idle riders keep reporting.
     keepAlive = setInterval(() => riders.filter(r => !r.moving).forEach(ping), 4000);
+    current.log(session.area);
     current.log('POST /api/riders/:id/location → 200 for all three');
     current.done();
 
