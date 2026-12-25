@@ -80,9 +80,12 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | What | Live link | Local machine |
 |---|---|---|
 | Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
-| Food ready to rider accepted, same run | p50 0.9 s, p95 1.4 s | p50 0.7 s, p95 1.1 s |
+| Food ready to rider accepted, same run | p50 0.8 s, p95 1.4 s | p50 0.7 s, p95 1.2 s |
 | Double assignments, capacity violations, errors | 0 | 0 |
-| Contract and hostile-input checks (`contract_check.py --slow`) | 76 of 76 | 76 of 76 |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 77 of 77 | 77 of 77 |
+| Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
+| Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | not run | 3,000 to 3,600, p99 under 90 ms |
+| Machine rebooted without warning | back in 22 s by itself | not run |
 
 Simulated riders accept as soon as they see an offer. The live times include the network between
 Azure Cloud Shell, where the script ran, and the server.
