@@ -59,10 +59,10 @@ class DispatchRaceTest {
                     });
                 }
                 for (var f : pool.invokeAll(work)) f.get(); // surface deadlocks
-                assertEquals(0, data.count("""
-                        SELECT count(*) FROM riders r WHERE r.capacity < r.active_orders
+                assertEquals(0, db.sql("""
+                        SELECT count(*) FROM riders r WHERE r.user_id IN (:riders) AND r.capacity < r.active_orders
                           + (SELECT count(*) FROM offers f WHERE f.rider_id = r.user_id AND f.status = 'PENDING' AND f.expires_at > clock_timestamp())
-                        """), "nobody is asked for more than they can carry");
+                        """).param("riders", riders).query(Long.class).single(), "nobody is asked for more than they can carry");
                 // Every open offer is accepted twice at the same moment.
                 List<Callable<Void>> accepts = new ArrayList<>();
                 for (UUID rider : riders) {

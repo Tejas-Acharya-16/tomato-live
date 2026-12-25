@@ -4,8 +4,8 @@
     WEBHOOK_SECRET=... python3 scripts/simulate.py http://localhost:8080
 Needs EVAL_ENABLED=true on the server. Standard library only.
 """
-import argparse, hashlib, hmac, json, os, random, threading, time, uuid
-import urllib.error, urllib.request
+import argparse, hashlib, hmac, http.client, json, os, random, ssl, threading, time, uuid
+from urllib.parse import urlsplit
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -27,28 +27,33 @@ assigned = {}               # order -> rider
 ready_at, wait = {}, []
 violations = []
 stop = threading.Event()
+own = threading.local()     # one open connection per thread, like a phone keeps one
+tls = ssl.create_default_context()  # made once: loading the certificates costs more time than a request
 
 
 def call(method, path, token=None, body=None, raw=None, headers=None):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    req = urllib.request.Request(BASE + path, data=data, method=method)
-    req.add_header("Content-Type", "application/json")
+    head = {"Content-Type": "application/json", **(headers or {})}
     if token:
-        req.add_header("Authorization", "Bearer " + token)
-    for k, v in (headers or {}).items():
-        req.add_header(k, v)
+        head["Authorization"] = "Bearer " + token
     try:
-        with urllib.request.urlopen(req, timeout=20) as res:
-            return res.status, json.loads(res.read() or b"{}")
-    except urllib.error.HTTPError as e:
-        code = e.read().decode(errors="replace")[:120]
-        with lock:
-            errors[f"{e.code} {method} {path.split('/')[2]} {code}"] += 1
-        return e.code, {}
+        if not hasattr(own, "connection"):
+            url = urlsplit(BASE)
+            own.connection = (http.client.HTTPSConnection(url.netloc, timeout=20, context=tls) if url.scheme == "https"
+                              else http.client.HTTPConnection(url.netloc, timeout=20))
+        own.connection.request(method, path, data, head)
+        res = own.connection.getresponse()
+        text = res.read()
     except Exception as e:
+        own.__dict__.pop("connection").close()  # the next call opens a new one
         with lock:
             errors[type(e).__name__] += 1
         return 0, {}
+    if res.status >= 400:
+        with lock:
+            errors[f"{res.status} {method} {path.split('/')[2]} {text.decode(errors='replace')[:120]}"] += 1
+        return res.status, {}
+    return res.status, json.loads(text or b"{}")
 
 
 status, actors = call("POST", "/api/eval/actors", body={

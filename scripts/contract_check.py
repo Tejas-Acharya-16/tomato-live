@@ -7,17 +7,19 @@
 
 Needs EVAL_ENABLED=true on the server. Reads WEBHOOK_SECRET from the environment.
 """
-import argparse, hashlib, hmac, http.client, json, os, random, sys, threading, time, uuid
+import argparse, functools, hashlib, hmac, http.client, json, os, random, ssl, sys, threading, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 args = None
 results = []
+# The certificates are loaded once. Doing it for every connection would make this script slower than the server.
+https = functools.partial(http.client.HTTPSConnection, context=ssl.create_default_context())
 
 
 def call(method, path, body=None, token=None, headers=None, raw=None):
     url = urlsplit(args.base)
-    cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+    cls = https if url.scheme == "https" else http.client.HTTPConnection
     conn = cls(url.netloc, timeout=30)
     h = {"Content-Type": "application/json"}
     if token:
@@ -52,7 +54,7 @@ class Stream:
 
     def __init__(self, path, token):
         url = urlsplit(args.track_from or args.base)
-        cls = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+        cls = https if url.scheme == "https" else http.client.HTTPConnection
         self.conn = cls(url.netloc, timeout=45)
         self.conn.request("GET", path, headers={"Authorization": "Bearer " + token, "Accept": "text/event-stream"})
         self.response = self.conn.getresponse()
@@ -192,7 +194,7 @@ def auth_checks():
     check("M1", "every endpoint is described, with its errors",
           s == 200 and calls and all(o.get("summary") and "400" in o["responses"] for o in calls), (s, len(calls)))
     url = urlsplit(args.base)
-    conn = (http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection)(url.netloc, timeout=10)
+    conn = (https if url.scheme == "https" else http.client.HTTPConnection)(url.netloc, timeout=10)
     conn.request("OPTIONS", "/api/orders", headers={
         "Origin": "https://example.com", "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "authorization,content-type,idempotency-key"})
