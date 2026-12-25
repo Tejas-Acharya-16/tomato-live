@@ -2,16 +2,30 @@
 
 ```mermaid
 flowchart LR
-  C[Customer] -->|orders, support| API
+  C[Customer] -->|orders| API
   R[Restaurant] -->|status| API
   D[Rider] -->|ping every 5 s, accept| API
   P[Payment provider] -->|signed webhook| API
+
+  subgraph rules [Plain code decides]
+    API[API]
+    W[Dispatch workers]
+    T[Live tracking and ETA]
+  end
   API -->|order + job, one transaction| PG[(PostgreSQL)]
-  API -->|GEOADD| RD[(Redis)]
-  W[Dispatch workers] -->|SKIP LOCKED jobs| PG
-  W -->|GEOSEARCH| RD
-  RD -->|pub/sub: order changed, rider moved| API
-  API -->|SSE: status, location, ETA| C
+  API -->|position, one script| RD[(Redis)]
+  W -->|SKIP LOCKED jobs, offers| PG
+  W -->|who is near| RD
+  RD -->|order changed, rider moved| T
+  T -->|SSE to the customer| C
+
+  subgraph words [AI only finds the words]
+    S[Support]
+    G[Gemini]
+  end
+  C -->|where is my order?| S
+  S <-->|3 read-only tools| G
+  S -->|reads this order only| PG
 ```
 
 ## Data model
@@ -48,6 +62,18 @@ An admin may do any step the state machine allows. Moving somebody else's order 
 3. The dispatcher locks the rider and counts load plus open offers before offering.
 4. Unique indexes and the CHECK constraint back this up if the code is ever wrong.
 
+## The arrival time
+
+Straight-line distance x 1.3 at 20 km/h, along the rider's real stops: from where they are to the nearest next
+stop, again and again, until this order's door. So the second customer on a shared trip is told about the first
+stop, and the moment that one is delivered their time falls.
+
+Before a rider is assigned it is cooking time plus 5 minutes to find one. Cooking time is the median of the
+kitchen's last 20 orders, or 10 minutes while there are fewer than 5. A stage that is already late is not
+treated as nearly done: food that has taken 40 minutes is expected to need another 10.
+
+A ping needs no SQL for this. Tracking keeps the list of stops and renews it when one of the rider's orders changes.
+
 ## More orders than riders
 
 An order with no free rider stays in `dispatch_jobs` and is retried with a wider radius, every 2 s
@@ -83,8 +109,8 @@ minutes that no tool returned.
 
 ## Known gaps
 
-- The check on AI answers reads English. A Hindi answer passes unchecked, so clients should show the
-  `status` field next to it, which always comes from the database.
+- The check on AI answers reads English and Hindi, in both scripts. An answer in another language passes
+  unchecked, so clients should show the `status` field next to it, which always comes from the database.
 - A paid order that is cancelled shows `refund_due: true`. Nothing sends the money back.
 - The webhook accepts signatures up to 300 s old; repeats inside that window are stopped by the event id.
 

@@ -13,6 +13,34 @@ Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redi
 
 <sub>The live link, 17 seconds after opening it. Map data © OpenStreetMap contributors.</sub>
 
+```mermaid
+flowchart LR
+  C[Customer] -->|orders| API
+  R[Restaurant] -->|status| API
+  D[Rider] -->|ping every 5 s, accept| API
+  P[Payment provider] -->|signed webhook| API
+
+  subgraph rules [Plain code decides]
+    API[API]
+    W[Dispatch workers]
+    T[Live tracking and ETA]
+  end
+  API -->|order + job, one transaction| PG[(PostgreSQL)]
+  API -->|position, one script| RD[(Redis)]
+  W -->|SKIP LOCKED jobs, offers| PG
+  W -->|who is near| RD
+  RD -->|order changed, rider moved| T
+  T -->|SSE to the customer| C
+
+  subgraph words [AI only finds the words]
+    S[Support]
+    G[Gemini]
+  end
+  C -->|where is my order?| S
+  S <-->|3 read-only tools| G
+  S -->|reads this order only| PG
+```
+
 The page starts by itself:
 
 - **The dinner rush:** 30 orders and 12 riders in under a minute, with every step counted. At the end the page

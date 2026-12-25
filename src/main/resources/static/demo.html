@@ -80,6 +80,7 @@
         <div><dt>Found a rider</dt><span class="dots"></span><dd>300</dd></div>
         <div><dt>Ready to first offer, 95% within</dt><span class="dots"></span><dd>0.01 s</dd></div>
         <div><dt>The same orders in 10 seconds</dt><span class="dots"></span><dd>300 of 300</dd></div>
+        <div><dt>In that rush, the slowest 5% waited</dt><span class="dots"></span><dd>6.6 s or more</dd></div>
         <div><dt>Outside checks passed</dt><span class="dots"></span><dd>86 of 86</dd></div>
         <div class="key"><dt>Orders given to two riders</dt><span class="dots"></span><dd>0</dd></div>
         <p>Measured on 25 December 2026. <a href="https://github.com/Tejas-Acharya-16/tomato-live#measured">Repeat it yourself</a></p>
@@ -89,6 +90,8 @@
         <dd>Accepting locks the order’s row. A second tap waits, reads the order again and is refused.</dd>
         <dt>Why a late rider loses the offer</dt>
         <dd>The database clock decides, not the phone and not the worker.</dd>
+        <dt>Why the second customer on a trip is told the truth</dt>
+        <dd>The arrival time follows the rider from stop to stop, so it includes the first delivery.</dd>
         <dt>Why 10,000 riders do not slow it down</dt>
         <dd>That is 2,000 positions a second. They go to Redis and never touch PostgreSQL. One test machine took 3,600.</dd>
       </dl>
@@ -113,7 +116,8 @@
 </main>
 
 <footer>
-  <p>Java 21, Spring Boot, PostgreSQL and Redis. Built by Tejas Prakash for India AI Open 2026.</p>
+  <p>Java 21, Spring Boot, PostgreSQL and Redis. Built by Tejas Prakash for India AI Open 2026.<br>
+    This page makes throwaway accounts with invented names. It asks nothing about you and sets no cookies.</p>
   <nav>
     <a href="https://github.com/Tejas-Acharya-16/tomato-live/blob/main/ARCHITECTURE.md">Architecture</a>
     <a href="https://github.com/Tejas-Acharya-16/tomato-live#readme">Readme</a>
