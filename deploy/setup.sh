@@ -11,7 +11,8 @@ if [ "$mem_mb" -lt 3000 ] && ! swapon --show | grep -q .; then
   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
 fi
 
-command -v docker >/dev/null || { sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2; }
+wait_lock="-o DPkg::Lock::Timeout=300" # a new server may still be installing its own updates
+command -v docker >/dev/null || { sudo apt-get $wait_lock update && sudo apt-get $wait_lock install -y docker.io docker-compose-v2; }
 
 if [ ! -f .env ]; then
   domain=${1:?usage: ./deploy/setup.sh <domain that points at this server>}
@@ -25,11 +26,13 @@ JWT_SECRET=$(openssl rand -hex 32)
 WEBHOOK_SECRET=$WEBHOOK_SECRET
 EVAL_ENABLED=true
 DEMO_PASSWORD=tomato-demo-2026
-LLM_API_KEY=
+LLM_API_KEY=${LLM_API_KEY:-}
 LLM_MODEL=gemini-3.5-flash-lite
 DOMAIN=$domain
 JAVA_OPTS=$java_opts
 ENV
+elif [ -n "${LLM_API_KEY:-}" ]; then
+  sed -i "s|^LLM_API_KEY=.*|LLM_API_KEY=$LLM_API_KEY|" .env
 fi
 
 sudo docker compose --profile prod up -d --build
