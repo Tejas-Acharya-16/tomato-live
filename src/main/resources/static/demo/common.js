@@ -1,4 +1,4 @@
-// Shared by both demos: API calls, the map, and the ticket rail.
+// Shared by the demos: API calls, the map, and the ticket rail.
 
 export const $ = selector => document.querySelector(selector);
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -43,17 +43,45 @@ export function metres(a, b) {
   return 2 * 6371000 * Math.asin(Math.sqrt(h));
 }
 
-/** Moves a rider in steps, reporting every new position to the server. */
+/** Waits until one of these riders holds an offer for the order. */
+export async function nextOffer(order, riders, limitSeconds) {
+  const deadline = Date.now() + limitSeconds * 1000;
+  while (Date.now() < deadline) {
+    for (const rider of riders) {
+      const { data } = must(await api('GET', `/api/riders/${rider.id}/offers`, { token: rider.token }), 200);
+      const offer = data.offers.find(o => o.order_id === order.id);
+      if (offer) return { rider, offer };
+    }
+    await sleep(400);
+  }
+  throw new Error('No demo rider was offered this order. Another rider on this server may be closer. Run it again.');
+}
+
+/** What a customer's phone would do: keep one connection open and take whatever the server pushes. */
+export function follow(order, token, onUpdate) {
+  const source = new EventSource(`/api/orders/${order.id}/track?token=${encodeURIComponent(token)}`);
+  source.onmessage = event => {
+    const data = JSON.parse(event.data);
+    onUpdate(data);
+    // The server ends the stream on a final status; closing here stops the browser from reconnecting.
+    if (data.status === 'DELIVERED' || data.status === 'CANCELLED') source.close();
+  };
+  return source;
+}
+
+/** Moves a rider in steps, reporting every new position to the server. A line shows where they are heading. */
 export async function drive(rider, to, seconds) {
   const from = { ...rider.at };
   const ticks = Math.max(1, Math.round(seconds / 0.8));
   rider.moving = true;
+  rider.pin.head(to);
   for (let i = 1; i <= ticks; i++) {
     rider.at = { lat: from.lat + (to.lat - from.lat) * i / ticks, lng: from.lng + (to.lng - from.lng) * i / ticks };
     rider.pin.move(rider.at);
     await ping(rider);
     await sleep(800);
   }
+  rider.pin.head(null);
   rider.moving = false;
 }
 
@@ -63,6 +91,7 @@ if (map) {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
 }
+if (map) new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
 let pins = [];
 
 export function clearMap(...places) {
@@ -73,7 +102,7 @@ export function clearMap(...places) {
 
 /** kind: kitchen, door or rider. A rider takes the colour of the ticket they carry: fetching or coming. */
 export function pin(at, text, kind) {
-  if (!map) return { move() {}, show() {}, remove() {} };
+  if (!map) return { move() {}, show() {}, head() {}, remove() {} };
   const element = document.createElement('span');
   element.className = 'pin ' + kind;
   element.textContent = kind === 'rider' && narrow() ? text.slice(0, 2) : text; // a phone has no room for names
@@ -81,10 +110,14 @@ export function pin(at, text, kind) {
     icon: L.divIcon({ html: element, className: kind === 'rider' ? 'glide' : '', iconSize: [0, 0] }),
     interactive: false, keyboard: false, zIndexOffset: kind === 'rider' ? 1000 : 0
   }).addTo(map);
+  const way = kind === 'rider' && L.polyline([], { className: 'way', interactive: false }).addTo(map);
+  let goal = null;
+  const drawWay = () => way && way.setLatLngs(goal ? [marker.getLatLng(), [goal.lat, goal.lng]] : []);
   const made = {
-    move: to => marker.setLatLng([to.lat, to.lng]),
+    move: to => { marker.setLatLng([to.lat, to.lng]); drawWay(); },
     show: state => { element.className = `pin ${kind} ${state}`; },
-    remove: () => marker.remove()
+    head: to => { goal = to; drawWay(); },
+    remove: () => { marker.remove(); if (way) way.remove(); }
   };
   pins.push(made);
   return made;

@@ -1,9 +1,15 @@
 // One order from payment to doorstep, with every call to the server written out.
-import { $, accept, api, clearMap, drive, metres, must, newKey, pin, ping, plain, setStatus, sleep, ticket } from './common.js';
+import { $, accept, api, clearMap, drive, follow, metres, must, newKey, nextOffer, pin, ping, plain, setStatus, sleep, ticket } from './common.js';
+import { pass } from './line.js';
 
-let session, order, stream, updates;
+class Stopped extends Error {}
+
+let session, order, stream, updates, wanted;
+
+const count = station => { if (wanted()) pass(station); };
 
 function step(title) {
+  if (!wanted()) throw new Stopped();
   const item = document.createElement('li');
   item.className = 'doing';
   item.innerHTML = '<h2></h2><ul></ul>';
@@ -21,22 +27,12 @@ function step(title) {
 }
 
 function show(data) {
+  if (!wanted()) return;
   $('#state').textContent = plain(data.status);
   $('#eta').textContent = data.eta_seconds == null ? '' : `arrives in about ${Math.max(1, Math.round(data.eta_seconds / 60))} min`;
   updates++;
+  count('tracked');
   $('#updates').textContent = updates + ' live updates received';
-}
-
-/** What a customer's phone would do: keep one connection open and show whatever the server pushes. */
-function follow(token) {
-  const source = new EventSource(`/api/orders/${order.id}/track?token=${encodeURIComponent(token)}`);
-  source.onmessage = event => {
-    const data = JSON.parse(event.data);
-    show(data);
-    // The server ends the stream on a final status; closing here stops the browser from reconnecting.
-    if (data.status === 'DELIVERED' || data.status === 'CANCELLED') source.close();
-  };
-  return source;
 }
 
 async function change(current, actor, status) {
@@ -44,22 +40,10 @@ async function change(current, actor, status) {
   current.log(`POST /api/orders/:id/status ${status}: 200`);
 }
 
-/** Waits until one of the demo riders (other than the excluded one) holds an offer for this order. */
-async function nextOffer(excluded, limitSeconds) {
-  const deadline = Date.now() + limitSeconds * 1000;
-  while (Date.now() < deadline) {
-    for (const rider of session.riders.filter(r => r !== excluded)) {
-      const { data } = must(await api('GET', `/api/riders/${rider.id}/offers`, { token: rider.token }), 200);
-      const offer = data.offers.find(o => o.order_id === order.id);
-      if (offer) return { rider, offer };
-    }
-    await sleep(500);
-  }
-  throw new Error('No demo rider was offered this order. Another rider on this server may be closer. Run it again.');
-}
-
-export async function oneOrder(firstRiderIgnores) {
+/** Stops at the next step once {@code stillWanted()} says that the visitor chose something else. */
+export async function oneOrder(stillWanted) {
   stream?.close();
+  wanted = stillWanted;
   updates = 0;
   let keepAlive;
   let current = step('Set up one restaurant, one customer and three riders');
@@ -90,6 +74,7 @@ export async function oneOrder(firstRiderIgnores) {
       }
     };
     order = must(await api('POST', '/api/orders', request), 201).data;
+    count('placed');
     current.log(`POST /api/orders: 201, total ₹${order.total}`);
     const again = must(await api('POST', '/api/orders', request), 200);
     current.log(`Same request, same Idempotency-Key: 200, ${again.data.id === order.id ? 'same order' : 'A DIFFERENT ORDER'}`);
@@ -97,7 +82,7 @@ export async function oneOrder(firstRiderIgnores) {
     const paper = ticket('1', restaurant.name);
     paper.show('making', 'Waiting for payment');
     $('#follow').hidden = false;
-    stream = follow(customer.token);
+    stream = follow(order, customer.token, show);
 
     current = step('Payment webhook');
     const forged = await api('POST', '/api/payments/webhook', {
@@ -107,6 +92,7 @@ export async function oneOrder(firstRiderIgnores) {
     must(forged, 401);
     current.log('Forged signature: 401, the order stays unpaid');
     const paid = must(await api('POST', `/api/demo/pay/${order.id}`, { token: customer.token }), 200).data;
+    count('paid');
     current.log(`Signed payment.succeeded: accepted, duplicate ${paid.first.duplicate}`);
     current.log(`Same event replayed: accepted, duplicate ${paid.replay.duplicate}, not applied twice`);
     current.done();
@@ -117,22 +103,17 @@ export async function oneOrder(firstRiderIgnores) {
     paper.show('making', 'Cooking');
     await sleep(2000);
     await change(current, restaurant, 'READY');
+    count('ready');
     paper.show('making', 'Finding a rider');
     current.done();
 
     current = step('Dispatch offers the order to the nearest free rider');
     const readyAt = Date.now();
-    let { rider, offer } = await nextOffer(null, 20);
-    current.log(`Offer to ${rider.name}, ${Math.round(metres(rider.at, restaurant.at))} m away, after ${((Date.now() - readyAt) / 1000).toFixed(1)} s`);
-    if (firstRiderIgnores) {
-      current.log(`${rider.name} does not answer. The offer closes after 30 s.`);
-      const late = { rider, offer };
-      ({ rider, offer } = await nextOffer(late.rider, 45));
-      current.log(`Offer moved to ${rider.name}, ${Math.round(metres(rider.at, restaurant.at))} m away`);
-      const refused = must(await accept(late.rider, late.offer), 409);
-      current.log(`${late.rider.name} accepts too late: 409 ${refused.data.error.code}`);
-    }
+    const { rider, offer } = await nextOffer(order, riders, 20);
+    count('offered');
+    current.log(`Offer to ${rider.name}, ${Math.round(metres(rider.at, restaurant.at))} m away, ${Date.now() - readyAt} ms after the food was ready`);
     must(await accept(rider, offer), 200);
+    count('accepted');
     current.log(`${rider.name}: POST .../offers/:offerId/accept: 200`);
     current.done();
 
@@ -148,11 +129,12 @@ export async function oneOrder(firstRiderIgnores) {
     paper.show('coming', `${rider.name} is on the way`);
     await drive(rider, customer.at, 14);
     await change(current, rider, 'DELIVERED');
+    count('delivered');
     rider.pin.show('');
     paper.show('gone', 'Delivered');
     current.done();
   } catch (error) {
-    current.fail(error.message);
+    if (!(error instanceof Stopped)) current.fail(error.message);
   } finally {
     clearInterval(keepAlive);
   }

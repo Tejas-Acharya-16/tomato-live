@@ -3,9 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tomato Live: order dispatch, running now</title>
-<meta name="description" content="Start a dinner rush and watch a real server decide which rider gets which order.">
+<title>Tomato Live: every order finds one rider</title>
+<meta name="description" content="A food delivery dispatch server, running now. Watch it give 30 dinner orders to 12 riders, then try to break it.">
+<meta name="theme-color" content="#1c2452">
+<meta property="og:title" content="Tomato Live: every order finds one rider">
+<meta property="og:description" content="Watch a real server give 30 dinner orders to 12 riders, then try to break it.">
+<meta property="og:image" content="https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com/demo/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='18' r='12' fill='%23d7321f'/><path d='M16 9c-1-4 3-6 5-6-1 2-2 4-5 6z' fill='%232f7d4f'/></svg>">
+<link rel="preload" href="/demo/sofia-sans-extra-condensed-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="/demo/style.css">
@@ -13,45 +19,106 @@
 <body>
 <header>
   <p class="name">Tomato Live</p>
-  <p class="what">A food delivery dispatch server, running now</p>
   <nav>
+    <a href="#break">Try to break it</a>
     <a href="/docs">API docs</a>
     <a href="https://github.com/Tejas-Acharya-16/tomato-live">Source code</a>
   </nav>
 </header>
 
 <main>
-  <section class="counter">
-    <h1>Thirty dinner orders, twelve riders, one minute</h1>
-    <p>This page plays the customers, the kitchens and the riders. The server decides who gets which order,
-       through the same public API anyone can call.</p>
-    <div class="actions">
-      <button id="rush" type="button">Start the dinner rush</button>
-      <button id="one" type="button" class="quiet">Follow one order</button>
-    </div>
-    <label class="option"><input type="checkbox" id="ignore"> In the single order, the first rider ignores the offer</label>
-    <p id="problem" role="alert" hidden></p>
-    <dl id="bill" hidden></dl>
-    <ol id="steps" aria-live="polite"></ol>
+  <div class="stage">
+    <section class="counter">
+      <h1>Every order finds a rider, and only one</h1>
+      <p class="lead">At dinner time, food gets ready faster than riders come free. This server offers each order to the
+        nearest free rider and never gives it to two. You are watching it work.</p>
+      <div class="actions">
+        <button id="rush" type="button">Start the dinner rush</button>
+        <button id="one" type="button" class="quiet">Follow one order</button>
+      </div>
+      <p id="problem" role="alert" hidden></p>
+      <dl id="bill" class="bill"></dl>
+      <ol id="steps" aria-live="polite"></ol>
+    </section>
+
+    <section class="pass" aria-label="Live view">
+      <div class="rail">
+        <ul id="tickets"></ul>
+        <p id="railHint">The kitchen is opening</p>
+      </div>
+      <div id="map" role="img" aria-label="Map of restaurants and riders"></div>
+      <div id="follow" hidden>
+        <p class="live"><strong id="state"></strong> <span id="eta"></span> <span id="updates"></span></p>
+        <form id="ask">
+          <label for="question">Ask support about this order</label>
+          <input id="question" value="Where is my order?" maxlength="500" required>
+          <button id="askButton">Ask</button>
+        </form>
+        <p id="answer" aria-live="polite"></p>
+      </div>
+    </section>
+  </div>
+
+  <section class="line" aria-labelledby="lineTitle">
+    <h2 id="lineTitle">What the server does with each order</h2>
+    <ol id="line"></ol>
   </section>
 
-  <section class="pass" aria-label="Live view">
-    <div class="rail">
-      <ul id="tickets"></ul>
-      <p id="railHint">Order tickets hang here while they are open.</p>
+  <section class="below" id="break">
+    <div class="attacks">
+      <h2>Try to break it</h2>
+      <p>Each button attacks this server, now, through its public API. The answer you see is the answer it gave.</p>
+      <button id="all" type="button">Run all eight</button>
+      <ul id="attacks"></ul>
     </div>
-    <div id="map" role="img" aria-label="Map of restaurants and riders"></div>
-    <div id="follow" hidden>
-      <p class="live"><strong id="state"></strong> <span id="eta"></span> <span id="updates"></span></p>
-      <form id="ask">
-        <label for="question">Ask support about this order</label>
-        <input id="question" value="Where is my order?" maxlength="500" required>
-        <button id="askButton">Ask</button>
-      </form>
-      <p id="answer" aria-live="polite"></p>
+
+    <aside class="proof">
+      <h2>Load test on this link</h2>
+      <dl class="bill">
+        <div><dt>Moving riders</dt><span class="dots"></span><dd>100</dd></div>
+        <div><dt>Orders in 2 minutes</dt><span class="dots"></span><dd>300</dd></div>
+        <div><dt>Found a rider</dt><span class="dots"></span><dd>300</dd></div>
+        <div><dt>Ready to first offer, 95% within</dt><span class="dots"></span><dd>0.01 s</dd></div>
+        <div><dt>The same orders in 10 seconds</dt><span class="dots"></span><dd>300 of 300</dd></div>
+        <div><dt>Outside checks passed</dt><span class="dots"></span><dd>86 of 86</dd></div>
+        <div class="key"><dt>Orders given to two riders</dt><span class="dots"></span><dd>0</dd></div>
+        <p>Measured on 25 December 2026. <a href="https://github.com/Tejas-Acharya-16/tomato-live#measured">Repeat it yourself</a></p>
+      </dl>
+      <dl class="why">
+        <dt>Why two riders can never get one order</dt>
+        <dd>Accepting locks the order’s row. A second tap waits, reads the order again and is refused.</dd>
+        <dt>Why a late rider loses the offer</dt>
+        <dd>The database clock decides, not the phone and not the worker.</dd>
+        <dt>Why 10,000 riders do not slow it down</dt>
+        <dd>That is 2,000 positions a second. They go to Redis and never touch PostgreSQL. One test machine took 3,600.</dd>
+      </dl>
+    </aside>
+  </section>
+
+  <section class="api">
+    <div>
+      <h2>Use the API yourself</h2>
+      <p>Sign in with a test account, then paste the token into the <a href="/docs">API docs</a>.</p>
+      <pre id="curl"></pre>
+      <button id="copy" type="button" class="quiet">Copy the command</button>
     </div>
+    <dl class="logins">
+      <div><dt>Customer</dt><dd>customer@demo.tomato</dd></div>
+      <div><dt>Restaurant</dt><dd>restaurant@demo.tomato</dd></div>
+      <div><dt>Rider</dt><dd>rider@demo.tomato</dd></div>
+      <div><dt>Admin</dt><dd>admin@demo.tomato</dd></div>
+      <div><dt>Password for all</dt><dd>tomato-demo-2026</dd></div>
+    </dl>
   </section>
 </main>
+
+<footer>
+  <p>Java 21, Spring Boot, PostgreSQL and Redis. Built by Tejas Prakash for India AI Open 2026.</p>
+  <nav>
+    <a href="https://github.com/Tejas-Acharya-16/tomato-live/blob/main/ARCHITECTURE.md">Architecture</a>
+    <a href="https://github.com/Tejas-Acharya-16/tomato-live#readme">Readme</a>
+  </nav>
+</footer>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
