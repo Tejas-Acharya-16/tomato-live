@@ -131,7 +131,7 @@ minutes that no tool returned.
 ## Scaling
 
 - Location writes: one Redis round trip per ping, no SQL. 10,000 riders at one ping per 5 s is
-  2,000 pings per second; one server took about 3,500 (see Measured in the README). Next step: shard the GEO set by city.
+  2,000 pings per second; the live server took 3,858 (see Measured in the README). Next step: shard the GEO set by city.
 - A ping looks up the orders its rider carries. It does not scan the open tracking streams.
 - Tracking: a customer may be connected to any server. The script that stores a ping also publishes it,
   in the same round trip, and every server passes it on to its own streams. Next step: one channel per city,

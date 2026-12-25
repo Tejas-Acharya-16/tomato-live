@@ -126,9 +126,9 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | M2 state machine, idempotent create | `contract_check.py`, including 12 parallel creates with one key |
 | M3 rider locations, offline after 60 s | `contract_check.py --slow` |
 | M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `QueueTest`, `contract_check.py --slow`, simulator |
-| M5 SSE tracking with a falling ETA | `contract_check.py`, also with the customer on another server (`--track-from`) |
+| M5 SSE tracking with a falling ETA, right on shared trips too | `EtaTest`, `contract_check.py`, also with the customer on another server (`--track-from`) |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
-| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini, including a Hinglish question and two trick questions |
+| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini. With `--late`, 7 of 7, including a trick question in Hinglish, and the true reason for an order that nobody had taken for 2 minutes |
 | Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
 | Demo page | Dinner rush, single order, all eight attacks and switching between them in headless Chrome, desktop and phone width |
 
@@ -142,12 +142,14 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | The same 300 orders within 10 s | 300 of 300, p95 4.8 and 6.6 s in two runs | 300 of 300, p95 3.1 s |
 | 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.0 s |
 | Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
-| Contract and hostile-input checks (`contract_check.py --slow`) | 86 of 86 | 86 of 86, also with tracking on a second server |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 92 of 92 | 92 of 92, also with tracking on a second server |
 | Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
-| Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | not run | 3,000 to 3,600, p99 under 90 ms |
+| Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | 3,858 and 4,318 in two runs of 60 s, p99 under 56 ms | 5,962, p99 34 ms |
 | Machine rebooted without warning | back in 22 s by itself | not run |
 
 Simulated riders look for offers once a second and accept at once, so most of the time to "accepted" is theirs.
+10,000 riders send 2,000 pings a second. The first ping run on the live server, 20 s right after a restart and
+through Docker's port proxy, gave only 1,068; the two above ran for 60 s inside the Docker network.
 In the 10-second burst there are more orders than free places for a while, and orders wait for a rider to finish.
 
 ## What hostile testing broke, and the fix
@@ -171,6 +173,9 @@ In the 10-second burst there are more orders than free places for a while, and o
 | With two servers, a customer on one missed every change made on the other | Streams live in one server's memory | Changes and pings go through Redis pub/sub; a lost message is made up for within 5 s |
 | With that, a server no longer started while Redis was down | Subscribing was part of starting | It subscribes when Redis answers |
 | A ready order waited up to 0.3 s for its first offer | Workers slept between two looks at an empty queue | The commit wakes a worker; p95 went from 0.29 s to 0.01 s |
+| Two customers on one trip got the same ETA, 158 s, though the second waits three times as long | The ETA knew only one order | It follows the rider's stops; the second one's time falls when the first is delivered |
+| Food that had been cooking for 85 minutes was "2 minutes away" | A countdown with a floor | Once late, expect another quarter of the time already taken |
+| No security headers | Nobody had looked | Set on every reply, checked from outside |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
 ## AI usage log
@@ -188,6 +193,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 25 Dec | Read the brief as an outside tester would, documented every endpoint in `/docs`, fixed the test hooks and the SSE format, wrote the curl tour |
 | 25 Dec | Made tracking work across servers, woke the workers on commit, added the 3-hourly check of the live link |
 | 25 Dec | Rebuilt the first screen of the demo page and added the eight attacks |
+| 25 Dec | Scored the project as a strict judge would, fixed the ETA, checked Hindi answers, added security headers and race checks, measured pings on the live server |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
