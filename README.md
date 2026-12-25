@@ -3,7 +3,7 @@
 Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redis.
 API docs at `/docs`. Design notes in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Live demo:** open `/` in a browser and press "Run a live order". It drives one order through the public
+**Live demo:** open https://tomato-live-01605010.eastasia.cloudapp.azure.com and press "Run a live order". It drives one order through the public
 API: a forged and a replayed payment, the nearest rider's offer, live tracking over SSE, and support.
 Tick "First rider ignores the offer" to watch the 30 s timeout and the refused late accept.
 It exists only with `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and
@@ -53,8 +53,8 @@ Errors always look like `{"error":{"code":"...","message":"..."}}`.
 
 ## Feature status
 
-Checked on a local Linux machine (2 CPU cores, PostgreSQL 16, Redis 7) on 25 Dec 2026.
-The live deployment is still to be checked.
+Checked on 25 Dec 2026 on the live link (one Azure VM, 2 vCPU, 4 GB) and on a local Linux machine.
+Every push also runs the tests and `contract_check.py` on GitHub.
 
 | Item | How it was checked |
 |---|---|
@@ -66,18 +66,19 @@ The live deployment is still to be checked.
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. Not yet run with a real LLM key |
 | Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; `BatchingTest` |
-| Demo page | Full run and the ignored-offer run in headless Chrome, desktop and phone width (map tiles not loaded there) |
+| Demo page | Full run and the ignored-offer run in headless Chrome, desktop and phone width; full run on the live link |
 
 ## Measured
 
-| What | Result | How |
+| What | Live link | Local machine |
 |---|---|---|
-| Orders assigned | 300 of 300 | `simulate.py`, 100 moving riders, 300 orders over 120 s |
-| Food ready to rider accepted | p50 0.7 s, p95 1.1 s | same run; simulated riders accept as soon as they see an offer |
-| Double assignments, capacity violations, server errors | 0 | same run |
-| Contract and hostile-input checks | 76 of 76 | `contract_check.py --slow` |
+| Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
+| Food ready to rider accepted, same run | p50 1.4 s, p95 2.2 s | p50 0.7 s, p95 1.1 s |
+| Double assignments, capacity violations, errors | 0 | 0 |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 76 of 76 | 76 of 76 |
 
-These are numbers from one machine with the database on it. They are not numbers from the live link.
+Simulated riders accept as soon as they see an offer. The live times include the network between
+Azure Cloud Shell, where the script ran, and the server.
 
 ## What hostile testing broke, and the fix
 
