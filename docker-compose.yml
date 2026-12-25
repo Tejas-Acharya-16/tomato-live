@@ -1,6 +1,12 @@
+# Without a limit, container logs grow until the disk is full.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "20m", max-file: "3" }
+
 services:
   app:
     build: .
+    logging: *logging
     restart: unless-stopped
     env_file: .env
     environment:
@@ -15,6 +21,7 @@ services:
 
   postgres:
     image: postgres:16
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_DB: tomato
@@ -28,12 +35,14 @@ services:
 
   redis:
     image: redis:7
+    logging: *logging
     restart: unless-stopped
     ports: ["127.0.0.1:6379:6379"]
 
   # HTTPS with an automatic certificate. Set DOMAIN in .env.
   caddy:
     image: caddy:2
+    logging: *logging
     restart: unless-stopped
     profiles: ["prod"]
     ports: ["80:80", "443:443"]

@@ -35,13 +35,13 @@ public class LlmClient {
     }
 
     /** Returns the assistant message, which either answers or asks for tool calls. */
-    public JsonNode chat(ArrayNode messages, ArrayNode tools) throws IOException, InterruptedException {
+    public JsonNode chat(ArrayNode messages, ArrayNode tools, Duration timeout) throws IOException, InterruptedException {
         ObjectNode body = json.createObjectNode();
         body.put("model", model);
         body.set("messages", messages);
         body.set("tools", tools);
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
-                .timeout(Duration.ofSeconds(15))
+                .timeout(timeout)
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))

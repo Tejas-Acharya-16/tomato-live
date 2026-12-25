@@ -33,6 +33,8 @@ public class SupportService {
 
     private static final Logger log = LoggerFactory.getLogger(SupportService.class);
     private static final List<String> TOOLS = List.of("get_order_status", "get_order_timeline", "get_delay_reason");
+    // For the whole conversation. After this the customer gets the template answer instead.
+    private static final Duration PATIENCE = Duration.ofSeconds(12);
     private static final String PROMPT = """
             You are a food delivery support agent. Call the tools to read the order before answering.
             State only facts returned by the tools. Never guess a status, time or cause.
@@ -88,8 +90,11 @@ public class SupportService {
         messages.addObject().put("role", "system").put("content", PROMPT);
         messages.addObject().put("role", "user").put("content", question);
 
+        Instant deadline = Instant.now().plus(PATIENCE);
         for (int round = 0; round < 3; round++) {
-            JsonNode reply = llm.chat(messages, toolSchemas());
+            Duration left = Duration.between(Instant.now(), deadline);
+            if (!left.isPositive()) throw new IOException("the model took too long");
+            JsonNode reply = llm.chat(messages, toolSchemas(), left);
             JsonNode calls = reply.path("tool_calls");
             if (calls.isEmpty()) return reply.path("content").asText("");
             messages.add(reply); // echoed unchanged; some models attach signatures that must come back

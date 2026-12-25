@@ -3,15 +3,19 @@ package com.tomato.common;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @RestControllerAdvice
@@ -47,6 +51,18 @@ public class GlobalErrorHandler {
             MissingRequestHeaderException.class})
     ResponseEntity<Object> unreadable(Exception e) {
         return reply(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Malformed body, path value or missing header");
+    }
+
+    /** The client closed the connection, as every tracking page does in the end. There is nobody to answer. */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    void clientLeft() {}
+
+    /** Postgres or Redis cannot be reached: not the caller's fault, and worth trying again. */
+    @ExceptionHandler({DataAccessResourceFailureException.class, QueryTimeoutException.class,
+            CannotCreateTransactionException.class})
+    ResponseEntity<Object> unavailable(Exception e) {
+        log.warn("A backing service is unavailable: {}", e.getMessage());
+        return reply(HttpStatus.SERVICE_UNAVAILABLE, "UNAVAILABLE", "Temporarily unavailable, please retry");
     }
 
     @ExceptionHandler(Exception.class)
