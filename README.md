@@ -146,7 +146,7 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 |---|---|---|
 | Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
 | Food ready to first offer, same run, read from the database (`latency.sql`) | p50 0.01 s, p95 0.01 s | p50 under 0.01 s, p95 0.01 s |
-| Food ready to rider accepted, seen by the test riders | p50 0.8 to 0.9 s, p95 1.2 s | p50 0.7 s, p95 1.0 s |
+| Food ready to rider accepted, seen by the test riders | p50 0.8 to 0.9 s, p95 1.2 to 2.0 s | p50 0.7 s, p95 1.0 s |
 | The same 300 orders within 10 s | 300 of 300, p95 4.8 and 6.6 s in two runs | 300 of 300, p95 3.1 s |
 | 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.0 s |
 | Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
