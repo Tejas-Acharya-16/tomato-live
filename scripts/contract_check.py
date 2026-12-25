@@ -314,6 +314,8 @@ def dispatch_checks():
 
     s, b = status(order, far, "PICKED_UP")
     check("M4", "only the assigned rider can pick up", s in (403, 404), (s, b))
+    s, b = call("POST", f"/api/ops/orders/{order['id']}/reassign", token=near["token"])
+    check("M1", "only an admin can reassign an order", is_error(s, b, 403), (s, b))
     s, b = status(order, near, "PICKED_UP")
     check("M2", "assigned rider picks up", s == 200, (s, b))
     s, b = status(order, near, "DELIVERED")

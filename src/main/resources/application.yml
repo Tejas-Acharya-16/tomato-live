@@ -12,9 +12,12 @@ spring:
     password: ${DB_PASSWORD:postgres}
     hikari:
       maximum-pool-size: ${DB_POOL:20}
+      connection-timeout: 5000 # answer 503 after 5 s without a database, not 30
   data:
     redis:
       url: ${REDIS_URL:redis://localhost:6379}
+      connect-timeout: 2s
+      timeout: 2s # the default is 60 s: every request would hang if Redis stopped answering
   jackson:
     property-naming-strategy: SNAKE_CASE
     mapper:
@@ -35,6 +38,7 @@ app:
     radius-km: ${DISPATCH_RADIUS_KM:5}
     max-radius-km: ${DISPATCH_MAX_RADIUS_KM:12}
     offer-ttl-seconds: ${OFFER_TTL_SECONDS:30}
+    give-up-minutes: ${GIVE_UP_MINUTES:10}
   rider:
     offline-after-seconds: 60
   llm:

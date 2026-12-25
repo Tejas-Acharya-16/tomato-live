@@ -17,7 +17,8 @@ ap.add_argument("--seconds", type=int, default=120, help="spread order creation 
 args = ap.parse_args()
 BASE = args.base.rstrip("/")
 SECRET = os.environ["WEBHOOK_SECRET"].encode()
-CENTER = (12.9716, 77.5946)
+# A new area every time: riders from the last run count as online for another 60 s and would get offers.
+CENTER = (round(random.uniform(9, 29), 3), round(random.uniform(70, 86), 3))
 
 errors = Counter()
 lock = threading.Lock()
@@ -117,6 +118,12 @@ def place_order(i):
         call("POST", f"/api/orders/{order['id']}/status", restaurant["token"], {"status": step})
 
 
+def mine():
+    """Assigned orders from this run. Riders may also be offered orders somebody else left waiting nearby."""
+    with lock:
+        return assigned.keys() & ready_at.keys()
+
+
 riders = [threading.Thread(target=rider_loop, args=(r,), daemon=True) for r in actors["riders"]]
 for t in riders:
     t.start()
@@ -125,12 +132,12 @@ started = time.time()
 with ThreadPoolExecutor(max_workers=40) as pool:
     list(pool.map(place_order, range(args.orders)))
 deadline = time.time() + 120
-while len(assigned) < args.orders and time.time() < deadline:
+while len(mine()) < args.orders and time.time() < deadline:
     time.sleep(2)
 stop.set()
 
 wait.sort()
-print(f"orders assigned: {len(assigned)}/{args.orders} in {time.time() - started:.0f}s")
+print(f"orders assigned: {len(mine())}/{args.orders} in {time.time() - started:.0f}s")
 if wait:
     print(f"ready -> accepted: p50 {wait[len(wait) // 2]:.1f}s, p95 {wait[int(len(wait) * .95)]:.1f}s")
 print(f"double-assignment or capacity violations: {len(violations)} {violations[:3]}")

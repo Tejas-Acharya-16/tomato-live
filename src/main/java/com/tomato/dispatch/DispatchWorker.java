@@ -42,7 +42,7 @@ public class DispatchWorker {
                 Thread.currentThread().interrupt();
                 return;
             } catch (RuntimeException e) {
-                // The transaction rolled back, so the job is still queued and will be retried.
+                // The transaction rolled back, so the work is still queued and will be retried.
                 log.warn("Dispatch attempt failed", e);
                 pause();
             }

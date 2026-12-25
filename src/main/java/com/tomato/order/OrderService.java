@@ -7,7 +7,6 @@ import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
-import com.tomato.dispatch.DispatchService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -44,15 +43,12 @@ public class OrderService {
     private final JdbcClient db;
     private final ObjectMapper json;
     private final ApplicationEventPublisher events;
-    private final DispatchService dispatch;
 
-    public OrderService(OrderRepository orders, JdbcClient db, ObjectMapper json, ApplicationEventPublisher events,
-                        DispatchService dispatch) {
+    public OrderService(OrderRepository orders, JdbcClient db, ObjectMapper json, ApplicationEventPublisher events) {
         this.orders = orders;
         this.db = db;
         this.json = json;
         this.events = events;
-        this.dispatch = dispatch;
     }
 
     /**
@@ -127,8 +123,8 @@ public class OrderService {
                     .param(orderId).update();
         }
         if (next.isFinal() && order.riderId() != null) {
-            db.sql("UPDATE riders SET active_orders = active_orders - 1 WHERE user_id = ?").param(order.riderId()).update();
-            dispatch.offerFreedRider(order.riderId());
+            // The worker gives the space back and offers it on. Dispatch never runs inside a request.
+            db.sql("INSERT INTO freed_slots(rider_id) VALUES (?)").param(order.riderId()).update();
         }
         events.publishEvent(new OrderChanged(orderId));
         return orders.get(orderId);

@@ -44,6 +44,25 @@ public class OfferService {
                 .list();
     }
 
+    /**
+     * Puts a ready order back in the queue when its rider never collected it (their phone died, say).
+     * An operator decides this: a silent rider may simply be in a tunnel, two minutes from the food.
+     */
+    @Transactional
+    public Order takeBack(UUID orderId) {
+        Order order = orders.lock(orderId);
+        if (order.status() != OrderStatus.READY || order.riderId() == null) {
+            throw ApiException.conflict("NOT_REASSIGNABLE", "Only an assigned order that is not picked up yet can be reassigned");
+        }
+        db.sql("UPDATE offers SET status = 'CANCELLED' WHERE order_id = ? AND status = 'ACCEPTED'").param(orderId).update();
+        db.sql("UPDATE orders SET rider_id = NULL, updated_at = now() WHERE id = ?").param(orderId).update();
+        db.sql("INSERT INTO freed_slots(rider_id) VALUES (?)").param(order.riderId()).update();
+        db.sql("INSERT INTO dispatch_jobs(order_id) VALUES (?) ON CONFLICT DO NOTHING").param(orderId).update();
+        orders.addEvent(orderId, order.status().name(), "looking for another rider");
+        events.publishEvent(new OrderChanged(orderId));
+        return orders.get(orderId);
+    }
+
     /** Lock order is always order -> offer -> rider, the same everywhere, so transactions cannot deadlock. */
     @Transactional
     public Order accept(UUID riderId, UUID offerId) {

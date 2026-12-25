@@ -46,11 +46,8 @@ public class SurgeQueue {
         return new State(waiting, locations.onlineCount(), waiting >= SURGE_AT);
     }
 
-    /** Orders that have waited for hours are a problem for operations, not a sign of demand right now. */
     private long waiting() {
-        return db.sql("SELECT count(*) FROM dispatch_jobs j WHERE " + WAITING
-                        + " AND j.enqueued_at > clock_timestamp() - interval '30 minutes'")
-                .query(Long.class).single();
+        return db.sql("SELECT count(*) FROM dispatch_jobs j WHERE " + WAITING).query(Long.class).single();
     }
 
     /**
@@ -68,7 +65,7 @@ public class SurgeQueue {
                         + " AND o.status = 'READY' AND o.rider_id IS NULL"
                         + " AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ?"
                         + " AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = j.order_id AND f.rider_id = ?"
-                        + "                 AND f.created_at > clock_timestamp() - interval '2 minutes')"
+                        + "                 AND (f.status = 'CANCELLED' OR f.created_at > clock_timestamp() - interval '2 minutes'))"
                         + " ORDER BY j.enqueued_at LIMIT 1 FOR NO KEY UPDATE OF j, o SKIP LOCKED")
                 .params(rider.lat() - latSpan, rider.lat() + latSpan, rider.lng() - lngSpan, rider.lng() + lngSpan, riderId)
                 .query(UUID.class).optional();

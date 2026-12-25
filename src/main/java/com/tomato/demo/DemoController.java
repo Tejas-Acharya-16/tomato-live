@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,19 +41,33 @@ import org.springframework.web.bind.annotation.RestController;
 public class DemoController {
     public record Actor(UUID id, String token, String name, Point at) {}
 
-    public record Session(Actor restaurant, Actor customer, List<Actor> riders) {}
+    public record Session(String area, Actor restaurant, Actor customer, List<Actor> riders) {}
 
     private record Spot(String name, Point at) {}
 
-    // Fixed places in Indiranagar, Bengaluru, so the map looks the same every time.
-    private static final Spot RESTAURANT = new Spot("Spice Route Kitchen", new Point(12.9719, 77.6412));
-    private static final Spot CUSTOMER = new Spot("Demo customer", new Point(12.9606, 77.6386));
+    // Riders of one visitor stay online for a minute and could be offered the next visitor's order. So each
+    // session gets the next area, all further apart than dispatch can reach, and none in a city centre.
+    private static final List<Spot> AREAS = List.of(
+            new Spot("Whitefield, Bengaluru", new Point(12.9698, 77.7500)),
+            new Spot("Gachibowli, Hyderabad", new Point(17.4401, 78.3489)),
+            new Spot("Hinjewadi, Pune", new Point(18.5913, 73.7389)),
+            new Spot("Sholinganallur, Chennai", new Point(12.9010, 80.2200)),
+            new Spot("Sector 62, Noida", new Point(28.6270, 77.3650)),
+            new Spot("Kakkanad, Kochi", new Point(10.0159, 76.3419)),
+            new Spot("Electronic City, Bengaluru", new Point(12.8452, 77.6602)),
+            new Spot("Salt Lake, Kolkata", new Point(22.5800, 88.4150)),
+            new Spot("Vijayanagar, Mysuru", new Point(12.3375, 76.6100)),
+            new Spot("Yelahanka, Bengaluru", new Point(13.1007, 77.5963)));
+    // Distances from the centre of the area, in degrees.
+    private static final Spot RESTAURANT = new Spot("Spice Route Kitchen", new Point(0.0, 0.0));
+    private static final Spot CUSTOMER = new Spot("Demo customer", new Point(-0.0113, -0.0026));
     private static final List<Spot> RIDERS = List.of(
-            new Spot("Ravi", new Point(12.9741, 77.6424)),
-            new Spot("Imran", new Point(12.9688, 77.6466)),
-            new Spot("Divya", new Point(12.9788, 77.6371)));
+            new Spot("Ravi", new Point(0.0022, 0.0012)),
+            new Spot("Imran", new Point(-0.0031, 0.0054)),
+            new Spot("Divya", new Point(0.0069, -0.0041)));
     private static final int REMEMBERED = 500;
 
+    private final AtomicInteger sessions = new AtomicInteger();
     private final UserService users;
     private final JwtService jwt;
     private final OrderService orders;
@@ -81,10 +96,12 @@ public class DemoController {
 
     @PostMapping("/session")
     Session session() {
-        Actor restaurant = actor(Role.RESTAURANT, RESTAURANT, 0);
-        Actor customer = actor(Role.CUSTOMER, CUSTOMER, 0);
+        Spot area = AREAS.get(Math.floorMod(sessions.getAndIncrement(), AREAS.size()));
+        Actor restaurant = actor(area, Role.RESTAURANT, RESTAURANT, 0);
+        Actor customer = actor(area, Role.CUSTOMER, CUSTOMER, 0);
         demoCustomers.add(customer.id());
-        return new Session(restaurant, customer, RIDERS.stream().map(r -> actor(Role.RIDER, r, 2)).toList());
+        return new Session(area.name(), restaurant, customer,
+                RIDERS.stream().map(r -> actor(area, Role.RIDER, r, 2)).toList());
     }
 
     /** Sends one signed payment event through the real webhook, then sends the same event again. */
@@ -100,9 +117,10 @@ public class DemoController {
         return Map.of("first", payments.webhook(signature, body), "replay", payments.webhook(signature, body));
     }
 
-    private Actor actor(Role role, Spot spot, int capacity) {
+    private Actor actor(Spot area, Role role, Spot spot, int capacity) {
+        Point at = new Point(area.at().lat() + spot.at().lat(), area.at().lng() + spot.at().lng());
         // A rider has no position until its first ping, which the page sends.
-        UUID id = users.create(role, spot.name(), null, null, role == Role.RIDER ? null : spot.at(), capacity);
-        return new Actor(id, jwt.issue(id, role), spot.name(), spot.at());
+        UUID id = users.create(role, spot.name(), null, null, role == Role.RIDER ? null : at, capacity);
+        return new Actor(id, jwt.issue(id, role), spot.name(), at);
     }
 }

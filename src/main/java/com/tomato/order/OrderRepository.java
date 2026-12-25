@@ -6,7 +6,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -64,6 +67,20 @@ public class OrderRepository {
                 .query((rs, n) -> new Event(rs.getString("status"), rs.getString("note"),
                         rs.getObject("at", OffsetDateTime.class).toInstant()))
                 .list();
+    }
+
+    /** Timelines of many orders in one query. */
+    public Map<UUID, List<Event>> eventsOf(List<UUID> orderIds) {
+        Map<UUID, List<Event>> byOrder = new HashMap<>();
+        if (orderIds.isEmpty()) return byOrder;
+        db.sql("SELECT order_id, status, note, at FROM order_events WHERE order_id IN (:ids) ORDER BY id")
+                .param("ids", orderIds)
+                .query(rs -> {
+                    byOrder.computeIfAbsent(rs.getObject("order_id", UUID.class), id -> new ArrayList<>())
+                            .add(new Event(rs.getString("status"), rs.getString("note"),
+                                    rs.getObject("at", OffsetDateTime.class).toInstant()));
+                });
+        return byOrder;
     }
 
     private static Order map(ResultSet rs, int row) throws SQLException {

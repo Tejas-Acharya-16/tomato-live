@@ -1,6 +1,7 @@
 package com.tomato.dispatch;
 
 import com.tomato.order.Order;
+import com.tomato.order.OrderChanged;
 import com.tomato.order.OrderRepository;
 import com.tomato.order.OrderStatus;
 import com.tomato.rider.LocationStore;
@@ -10,10 +11,12 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 public class DispatchService {
@@ -21,45 +24,89 @@ public class DispatchService {
     private static final double SURGE_BATCH_DROP_METERS = 3000;
     private static final int NEAREST_LIMIT = 300;
 
-    private record Job(UUID orderId, int attempts) {}
+    private record Job(UUID orderId, int attempts, boolean tooLate) {}
 
     private record Pending(UUID id, OffsetDateTime expiresAt, boolean live) {}
 
     private final JdbcClient db;
+    private final TransactionTemplate tx;
     private final OrderRepository orders;
     private final LocationStore locations;
     private final SurgeQueue surge;
     private final double radiusKm;
     private final double maxRadiusKm;
     private final int ttlSeconds;
+    private final int giveUpMinutes;
+    private final ApplicationEventPublisher events;
 
-    public DispatchService(JdbcClient db, OrderRepository orders, LocationStore locations, SurgeQueue surge,
+    public DispatchService(JdbcClient db, TransactionTemplate tx, OrderRepository orders, LocationStore locations, SurgeQueue surge,
                            @Value("${app.dispatch.radius-km}") double radiusKm,
                            @Value("${app.dispatch.max-radius-km}") double maxRadiusKm,
-                           @Value("${app.dispatch.offer-ttl-seconds}") int ttlSeconds) {
+                           @Value("${app.dispatch.offer-ttl-seconds}") int ttlSeconds,
+                           @Value("${app.dispatch.give-up-minutes}") int giveUpMinutes,
+                           ApplicationEventPublisher events) {
         this.db = db;
+        this.tx = tx;
         this.orders = orders;
         this.locations = locations;
         this.surge = surge;
         this.radiusKm = radiusKm;
         this.maxRadiusKm = maxRadiusKm;
         this.ttlSeconds = ttlSeconds;
+        this.giveUpMinutes = giveUpMinutes;
+        this.events = events;
     }
 
     /**
-     * Takes one due job from the queue and handles it. SKIP LOCKED lets several workers (or
-     * several servers) pull from the same table without ever getting the same job.
-     * Returns false when nothing is due.
+     * Does one piece of waiting work, each in its own transaction: first a rider who has just become
+     * free, then the oldest due order. SKIP LOCKED lets several workers (or several servers) pull
+     * from the same tables without ever getting the same row. Returns false when there is nothing to do.
      */
-    @Transactional
     public boolean runOne() {
+        if (Boolean.TRUE.equals(tx.execute(status -> reuseFreedSlot()))) return true;
+
+        AtomicReference<UUID> taken = new AtomicReference<>();
+        try {
+            return Boolean.TRUE.equals(tx.execute(status -> handleOldestDue(taken)));
+        } catch (RuntimeException e) {
+            // The rollback left this order at the head of the queue. Move it back, or it would be
+            // picked again at once, every time, and nothing behind it would ever be dispatched.
+            if (taken.get() != null) {
+                db.sql("UPDATE dispatch_jobs SET run_at = clock_timestamp() + interval '10 seconds' WHERE order_id = ?")
+                        .param(taken.get()).update();
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Gives a rider their space back and offers it to the order that has waited longest nearby.
+     * Both happen in one transaction, so no other worker can hand the space to a newer order first.
+     */
+    private boolean reuseFreedSlot() {
+        var rider = db.sql("""
+                        DELETE FROM freed_slots WHERE id =
+                          (SELECT id FROM freed_slots ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+                        RETURNING rider_id
+                        """)
+                .query(UUID.class).optional();
+        if (rider.isEmpty()) return false;
+        db.sql("UPDATE riders SET active_orders = active_orders - 1 WHERE user_id = ?").param(rider.get()).update();
+        surge.claimOldestNear(rider.get()).ifPresent(orderId -> offerTo(orderId, rider.get()));
+        return true;
+    }
+
+    private boolean handleOldestDue(AtomicReference<UUID> taken) {
         var job = db.sql("""
-                        SELECT order_id, attempts FROM dispatch_jobs WHERE run_at <= clock_timestamp()
+                        SELECT order_id, attempts, enqueued_at < clock_timestamp() - make_interval(mins => ?) AS too_late
+                          FROM dispatch_jobs WHERE run_at <= clock_timestamp()
                          ORDER BY enqueued_at LIMIT 1 FOR UPDATE SKIP LOCKED
                         """)
-                .query((rs, n) -> new Job(rs.getObject("order_id", UUID.class), rs.getInt("attempts")))
+                .param(giveUpMinutes)
+                .query((rs, n) -> new Job(rs.getObject("order_id", UUID.class), rs.getInt("attempts"), rs.getBoolean("too_late")))
                 .optional();
         if (job.isEmpty()) return false;
+        taken.set(job.get().orderId());
         handle(job.get());
         return true;
     }
@@ -88,11 +135,15 @@ public class DispatchService {
             db.sql("UPDATE offers SET status = 'EXPIRED' WHERE id = ?").param(pending.get().id()).update();
         }
 
+        if (job.tooLate()) {
+            giveUp(order);
+            return;
+        }
         for (UUID riderId : candidates(order, job.attempts())) {
             if (offerTo(order.id(), riderId)) return;
         }
         // Nobody free right now: try again with a wider radius, backing off from 2 s to 5 s.
-        // A delivery frees capacity and wakes the oldest waiting order at once (see SurgeQueue).
+        // A freed rider does not wait for this timer (see reuseFreedSlot).
         db.sql("""
                 UPDATE dispatch_jobs
                    SET attempts = attempts + 1,
@@ -100,6 +151,14 @@ public class DispatchService {
                  WHERE order_id = ?
                 """)
                 .param(order.id()).update();
+    }
+
+    /** The food is cold by now. Cancelling tells the customer, and keeps dead orders from taking riders later. */
+    private void giveUp(Order order) {
+        db.sql("UPDATE orders SET status = 'CANCELLED', updated_at = now() WHERE id = ?").param(order.id()).update();
+        db.sql("DELETE FROM dispatch_jobs WHERE order_id = ?").param(order.id()).update();
+        orders.addEvent(order.id(), OrderStatus.CANCELLED.name(), "no rider found in " + giveUpMinutes + " minutes");
+        events.publishEvent(new OrderChanged(order.id()));
     }
 
     private List<UUID> candidates(Order order, int attempts) {
@@ -118,9 +177,11 @@ public class DispatchService {
                 .param("ids", nearest).query(UUID.class).list());
         if (free.isEmpty()) return List.of();
 
-        // A rider who was offered this order in the last 2 minutes is not asked again yet.
+        // A rider who was offered this order in the last 2 minutes is not asked again yet, and one
+        // it was taken back from (CANCELLED) is never asked again.
         Set<UUID> recentlyAsked = new HashSet<>(db.sql(
-                        "SELECT rider_id FROM offers WHERE order_id = ? AND created_at > clock_timestamp() - interval '2 minutes'")
+                        "SELECT rider_id FROM offers WHERE order_id = ?"
+                                + " AND (status = 'CANCELLED' OR created_at > clock_timestamp() - interval '2 minutes')")
                 .param(order.id()).query(UUID.class).list());
 
         // Batching: prefer a rider already collecting from this restaurant for a nearby address.
@@ -140,15 +201,6 @@ public class DispatchService {
         for (UUID id : nearest) if (onTheWay.contains(id) && free.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
         for (UUID id : nearest) if (!onTheWay.contains(id) && free.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
         return ordered;
-    }
-
-    /**
-     * Runs inside the transaction that frees the rider. Until it commits, no worker can see the free
-     * space, so a newer order cannot take it ahead of the one that has waited longest.
-     */
-    @Transactional
-    public void offerFreedRider(UUID riderId) {
-        surge.claimOldestNear(riderId).ifPresent(orderId -> offerTo(orderId, riderId));
     }
 
     /**

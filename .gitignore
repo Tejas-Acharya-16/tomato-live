@@ -4,3 +4,4 @@ target/
 .idea/
 .vscode/
 _to_delete/
+__pycache__/
