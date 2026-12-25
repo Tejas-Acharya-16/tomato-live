@@ -36,3 +36,29 @@ jobs:
             -v "$PWD/deploy/caddy:/etc/caddy:ro" caddy:2
           (sleep 25; kill -9 $second) &
           python3 scripts/simulate.py --riders 40 --orders 100 --seconds 40 http://localhost:8000
+
+  # What a stranger does with a fresh clone: the commands of the README, nothing else.
+  quick-start:
+    runs-on: ubuntu-latest
+    env: { WEBHOOK_SECRET: ci-only-value }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run it as the README says
+        run: |
+          cp .env.example .env
+          sed -i "s/^JWT_SECRET=.*/JWT_SECRET=$(openssl rand -hex 32)/; s/^WEBHOOK_SECRET=.*/WEBHOOK_SECRET=$WEBHOOK_SECRET/" .env
+          docker compose up -d --build --quiet-pull
+          for i in $(seq 1 60); do curl -fs localhost:8080/health && break; sleep 2; done
+          bash scripts/tour.sh http://localhost:8080 | tee tour.log; grep -q '"DELIVERED"' tour.log
+      # The same script that sets up the live server: two app servers behind Caddy, replaced one at a time.
+      - name: Set it up as a server, then deploy again without a failed request
+        run: |
+          docker compose down -v; rm .env
+          ./deploy/setup.sh localhost
+          curl -fsk https://localhost/docs -L -o /dev/null
+          (while :; do curl -sk -o /dev/null -m 10 -w '%{http_code}\n' https://localhost/health; sleep 0.1; done > answers.log) & watcher=$!
+          docker compose --profile prod up -d --force-recreate --no-deps app-2 && sleep 25
+          ./deploy/setup.sh localhost
+          kill $watcher; sort answers.log | uniq -c; ! grep -v '^200$' answers.log
+      - if: failure()
+        run: docker compose --profile prod logs --tail 80
