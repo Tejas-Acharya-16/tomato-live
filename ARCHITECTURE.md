@@ -20,11 +20,12 @@ flowchart LR
 | `orders` | state, payment flag, rider | unique `(customer_id, idempotency_key)` |
 | `riders` | capacity, active_orders | `CHECK active_orders <= capacity` |
 | `offers` | who was asked, expiry | one pending and one accepted offer per order |
-| `dispatch_jobs` | the queue | one job per order |
+| `dispatch_jobs` | orders that need a rider | one job per order |
+| `freed_slots` | riders who just finished an order | written by the request, used up by a worker |
 | `payment_events` | processed webhook ids | primary key stops replays |
 | `order_events` | timeline | feeds support answers and delay reasons |
 
-Redis: `riders:geo` (positions) and `riders:seen` (last ping).
+Redis: `riders:geo` (positions) and `riders:seen` (last ping), always written together by one Lua script.
 
 ## No double assignment, no over-capacity
 
@@ -37,9 +38,13 @@ Redis: `riders:geo` (positions) and `riders:seen` (last ping).
 ## More orders than riders
 
 An order with no free rider stays in `dispatch_jobs` and is retried with a wider radius, every 2 s
-rising to 5 s. The queue is served oldest first. When a delivery frees a rider, the longest-waiting
-order within reach is offered to them inside the same transaction, so no worker can hand that space
-to a newer order first. From 5 waiting orders ("surge") drops may be 3 km apart and still be batched,
+rising to 5 s, and cancelled after 10 minutes. The queue is served oldest first.
+
+Dispatch never runs inside a request. The request that finishes an order only writes a `freed_slots`
+row. A worker then gives the rider the space back and offers them the longest-waiting order within
+reach, both in one transaction, so no other worker can hand that space to a newer order first.
+
+From 5 waiting orders ("surge") drops may be 3 km apart and still be batched,
 instead of 1.5 km. `GET /api/ops/surge` shows demand against online riders.
 
 ## Limits on untrusted input
@@ -49,9 +54,20 @@ test-actor creation, support questions and order creation, and fail open if Redi
 An LLM answer is thrown away if it claims a stage the order has not reached, or quotes a number of
 minutes that no tool returned.
 
+## When something fails
+
+| Failure | What happens |
+|---|---|
+| A server is killed | Its open transactions roll back, so its jobs are still queued. Another server or the restarted one takes them |
+| Redis is down | Orders, payments and status changes still work, without rider positions. Pings and dispatch answer 503 or wait, and recover by themselves |
+| Postgres is down | 503 after 5 s, not a hanging request |
+| One order always fails to dispatch | It is moved back 10 s each time, so it cannot block the orders behind it |
+| The AI is slow or down | After 12 s in total the customer gets a template answer with the same facts |
+| A rider accepts but never comes | `GET /api/ops/delays` shows it. `POST /api/ops/orders/:id/reassign` finds another rider. A person decides, because a silent rider may be two minutes away |
+| A tracking client reads slowly | Pushes run on one virtual thread each and lock only their own order, so other orders are not delayed |
+
 ## Known gaps
 
-- A rider who accepts and then goes silent keeps the order. Reassignment is not built.
 - A paid order that is cancelled is not refunded.
 - The webhook accepts signatures up to 300 s old; repeats inside that window are stopped by the event id.
 
@@ -70,8 +86,10 @@ minutes that no tool returned.
 
 ## Scaling
 
-- Location writes: two Redis writes per ping, no SQL. 10,000 riders at one ping per 5 s is
-  2,000 pings per second. Next step: shard the GEO set by city.
+- Location writes: one Redis round trip per ping, no SQL. 10,000 riders at one ping per 5 s is
+  2,000 pings per second; one server took about 3,500 (see Measured in the README). Next step: shard the GEO set by city.
+- A ping looks up the orders its rider carries. It does not scan the open tracking streams.
 - Dispatch workers can run on many servers, because jobs are claimed with `SKIP LOCKED`.
+  Tested with two servers on one database, killing one of them under load.
 - SSE subscribers live in one server's memory. Running two servers needs Redis pub/sub
   between them. Not built.
