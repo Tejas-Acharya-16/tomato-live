@@ -13,10 +13,13 @@ Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redi
 
 <sub>The live link, 15 seconds into a dinner rush. Map data © OpenStreetMap contributors.</sub>
 
-- **Start the dinner rush:** 30 orders and 12 riders in under a minute. At the end the page reads every
-  order back from the server and checks that exactly one rider had it.
-- **Follow one order:** every call written out, with a forged and a replayed payment, the nearest rider's
-  offer, live tracking over SSE, and support. Tick the box to watch an ignored offer time out after 30 s.
+The page starts by itself:
+
+- **The dinner rush:** 30 orders and 12 riders in under a minute, with every step counted. At the end the page
+  reads each order back from the server and checks that exactly one rider had it.
+- **Follow one order:** every call written out, live tracking over SSE, and support.
+- **Try to break it:** eight attacks, one click each: ten equal orders at once, 24 taps on one offer by three
+  riders, an accept after 30 s, a forged and a repeated payment, an unpaid order, a stranger, and a lie for the AI.
 
 The page plays the people; the server makes every decision through its public API. It exists only with
 `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and stand in for the
@@ -99,7 +102,7 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini, including a Hinglish question and two trick questions |
 | Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
-| Demo page | Dinner rush, single order and ignored offer in headless Chrome, desktop and phone width |
+| Demo page | Dinner rush, single order, all eight attacks and switching between them in headless Chrome, desktop and phone width |
 
 ## Measured
 
@@ -156,6 +159,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 25 Dec | Reviewed the code against the brief again, stopped servers and databases under load, fixed what broke, rebuilt the demo page |
 | 25 Dec | Read the brief as an outside tester would, documented every endpoint in `/docs`, fixed the test hooks and the SSE format, wrote the curl tour |
 | 25 Dec | Made tracking work across servers, woke the workers on commit, added the 3-hourly check of the live link |
+| 25 Dec | Rebuilt the first screen of the demo page and added the eight attacks |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
