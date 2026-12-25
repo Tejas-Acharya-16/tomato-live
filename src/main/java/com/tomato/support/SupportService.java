@@ -138,9 +138,9 @@ public class SupportService {
         String[] descriptions = {"Current status, payment, rider and ETA of the customer's order",
                 "Timestamps of every step of the order", "Why the order is late, if it is"};
         for (int i = 0; i < TOOLS.size(); i++) {
-            ObjectNode function = tools.addObject().put("type", "function").putObject("function");
-            function.put("name", TOOLS.get(i)).put("description", descriptions[i]);
-            function.putObject("parameters").put("type", "object").putObject("properties");
+            // No "parameters" at all: the tools take none, and some providers reject an empty object schema.
+            tools.addObject().put("type", "function").putObject("function")
+                    .put("name", TOOLS.get(i)).put("description", descriptions[i]);
         }
         return tools;
     }
