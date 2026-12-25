@@ -10,6 +10,7 @@ import com.tomato.common.ApiException;
 import com.tomato.common.Point;
 import com.tomato.order.Order;
 import com.tomato.order.OrderService;
+import com.tomato.order.OrderStatus;
 import com.tomato.payment.PaymentController;
 import com.tomato.payment.SignatureVerifier;
 import io.swagger.v3.oas.annotations.Hidden;
@@ -81,6 +82,9 @@ public class DemoController {
     // In Redis, because the next request of the same visitor may reach the other server.
     private static final String SESSIONS = "demo:sessions";
     private static final String CUSTOMER_KEY = "demo:customer:";
+    private static final String AREA_KEY = "demo:area:";
+    private static final int VISITORS_REMEMBERED = 5;
+    private static final Duration ABANDONED_AFTER = Duration.ofSeconds(30);
 
     private final StringRedisTemplate redis;
     private final UserService users;
@@ -105,8 +109,11 @@ public class DemoController {
     @PostMapping("/session")
     Session session(@RequestParam(defaultValue = "false") boolean rush) {
         Spot area = AREAS.get((int) (redis.opsForValue().increment(SESSIONS) % AREAS.size()));
+        cancelAbandoned(area);
         Actor customer = actor(area, Role.CUSTOMER, CUSTOMER, 0);
         redis.opsForValue().set(CUSTOMER_KEY + customer.id(), "1", Duration.ofHours(1));
+        redis.opsForList().leftPush(AREA_KEY + area.name(), customer.id().toString());
+        redis.opsForList().trim(AREA_KEY + area.name(), 0, VISITORS_REMEMBERED - 1);
         return new Session(area.name(),
                 RESTAURANTS.stream().limit(rush ? 4 : 1).map(r -> actor(area, Role.RESTAURANT, r, 0)).toList(),
                 customer,
@@ -125,6 +132,26 @@ public class DemoController {
                 "data", Map.of("order_id", order.id(), "amount", order.total())));
         String signature = SignatureVerifier.header(secret, Instant.now().getEpochSecond(), body);
         return Map.of("first", payments.webhook(signature, body), "replay", payments.webhook(signature, body));
+    }
+
+    /**
+     * A visitor who closes the page in the middle of a rush leaves orders that wait for a rider. They would be
+     * offered to the riders of the next visitor here, who does not know them, and block those riders for 30 s each.
+     */
+    private void cancelAbandoned(Spot area) {
+        Instant before = Instant.now().minus(ABANDONED_AFTER);
+        for (String id : redis.opsForList().range(AREA_KEY + area.name(), 0, -1)) {
+            AuthUser gone = new AuthUser(UUID.fromString(id), Role.CUSTOMER);
+            for (Order order : orders.list(gone, OrderStatus.READY, null, 100)) {
+                if (order.riderId() != null || order.changedAt().isAfter(before)) continue;
+                try {
+                    // Food that is ready can be cancelled by the restaurant only.
+                    orders.changeStatus(new AuthUser(order.restaurantId(), Role.RESTAURANT), order.id(), OrderStatus.CANCELLED);
+                } catch (ApiException raced) {
+                    // A rider took it, or another server cancelled it, a moment ago. Either way it is settled.
+                }
+            }
+        }
     }
 
     private Actor actor(Spot area, Role role, Spot spot, int capacity) {
