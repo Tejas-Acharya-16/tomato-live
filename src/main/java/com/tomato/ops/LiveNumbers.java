@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 /** How dispatch is doing at this moment, read from the same tables that the workers use. */
 @Component
 public class LiveNumbers {
+    @Schema(name = "LiveNumbers")
     public record Now(
             long ridersOnline,
             @Schema(description = "Ready, and every rider asked so far has let the offer pass, or none was in reach") long ordersWaiting,

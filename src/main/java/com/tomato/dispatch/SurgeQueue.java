@@ -2,6 +2,7 @@ package com.tomato.dispatch;
 
 import com.tomato.common.Point;
 import com.tomato.rider.LocationStore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class SurgeQueue {
+    @Schema(name = "Surge")
     public record State(long waitingOrders, long onlineRiders, boolean surge) {}
 
     private static final int SURGE_AT = 5;

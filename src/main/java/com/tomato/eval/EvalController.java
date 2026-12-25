@@ -5,6 +5,7 @@ import com.tomato.auth.Role;
 import com.tomato.auth.UserService;
 import com.tomato.common.Point;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Test hooks")
 @ConditionalOnProperty(name = "app.eval-enabled", havingValue = "true")
 public class EvalController {
+    @Schema(name = "TestActorsRequest")
     public record Request(@Min(0) @Max(1000) int riders, @Min(0) @Max(1000) int restaurants,
                           @Min(0) @Max(1000) int customers, @Valid Point near,
                           @Min(1) @Max(10) Integer riderCapacity) {}
@@ -33,6 +35,7 @@ public class EvalController {
 
     public record RiderActor(UUID id, String token, int capacity) {}
 
+    @Schema(name = "TestActors")
     public record Response(List<RiderActor> riders, List<Actor> restaurants, List<Actor> customers) {}
 
     private final UserService users;

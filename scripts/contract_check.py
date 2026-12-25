@@ -320,6 +320,31 @@ def list_checks():
     check("M1", "a wrong filter is 400", is_error(s, b, 400), (query, s, b))
 
 
+def junk_checks():
+    """Text that JSON allows but a database, an enum or the web server does not. All of it is the client's mistake, so 400."""
+    group = actors()
+    customer, restaurant = group["customers"][0], group["restaurants"][0]
+    order = place(customer, restaurant)[1]
+    nul = "a\0b"
+    event = json.dumps({"id": nul, "type": "payment.succeeded",
+                        "data": {"order_id": order["id"], "amount": order["total"]}}).encode()
+    account = {"role": "CUSTOMER", "name": "A", "email": f"{uuid.uuid4().hex}@example.com", "password": "long enough"}
+    answers = {
+        "a NUL character in a name": call("POST", "/api/auth/register", {**account, "name": nul}),
+        "a NUL character in a sign-in": call("POST", "/api/auth/login", {"email": nul, "password": "x"}),
+        "a NUL character in an item": place(customer, restaurant, items=[{"name": nul, "qty": 1, "price": 5}]),
+        "a NUL character in a payment id": call("POST", "/api/payments/webhook", raw=event, headers=sign(event)),
+        "a password of 120 bytes in Hindi": call("POST", "/api/auth/register", {**account, "password": "\u0915" * 40}),
+        "a number as status": status(order, restaurant, 1),
+        "a list as status": status(order, restaurant, ["ACCEPTED"]),
+        "a URL that the web server itself refuses": call("GET", "/api/orders/%00", token=customer["token"]),
+    }
+    for what, (s, b) in answers.items():
+        check("M1", f"{what} is 400 in the usual format", is_error(s, b, 400), (s, b))
+    s, b = status(order, restaurant, "FLYING")
+    check("M1", "an error names the field and what is allowed", "status" in str(b) and "PICKED_UP" in str(b), (s, b))
+
+
 def webhook_checks():
     group = actors()
     s, order = place(group["customers"][0], group["restaurants"][0])
@@ -651,7 +676,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.base = args.base.rstrip("/")
     args.secret = os.environ.get("WEBHOOK_SECRET") or sys.exit("set WEBHOOK_SECRET to the server's value")
-    groups = [auth_checks, order_checks, webhook_checks, refund_checks, list_checks, dispatch_checks, race_checks, nearest_checks, batching_checks, tracking_checks, eta_checks,
+    groups = [auth_checks, order_checks, junk_checks, webhook_checks, refund_checks, list_checks, dispatch_checks, race_checks, nearest_checks, batching_checks, tracking_checks, eta_checks,
               support_checks, surge_checks]
     if args.slow:
         groups.append(slow_checks)

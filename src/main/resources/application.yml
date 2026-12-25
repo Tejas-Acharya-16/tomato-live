@@ -22,8 +22,11 @@ spring:
     property-naming-strategy: SNAKE_CASE
     mapper:
       accept-case-insensitive-enums: true
+    deserialization:
+      fail-on-numbers-for-enums: true # otherwise {"status": 1} would mean ACCEPTED
 
 springdoc:
+  default-produces-media-type: application/json
   swagger-ui:
     path: /docs
 

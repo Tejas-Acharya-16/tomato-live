@@ -1,9 +1,17 @@
 package com.tomato.common;
 
+import com.fasterxml.jackson.databind.JsonMappingException.Reference;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import java.sql.SQLException;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -12,7 +20,6 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
@@ -40,17 +47,38 @@ public class GlobalErrorHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<Object> invalid(MethodArgumentNotValidException e) {
         String message = e.getBindingResult().getFieldErrors().stream()
-                .map(f -> f.getField() + " " + f.getDefaultMessage())
+                .map(f -> SnakeCaseStrategy.INSTANCE.translate(f.getField()) + " " + f.getDefaultMessage())
                 .sorted()
                 .reduce((a, b) -> a + "; " + b)
                 .orElse("Invalid request");
         return reply(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class,
-            MissingRequestHeaderException.class})
-    ResponseEntity<Object> unreadable(Exception e) {
-        return reply(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Malformed body, path value or missing header");
+    /** Says which field is wrong, but never repeats what was sent. */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<Object> unreadable(HttpMessageNotReadableException e) {
+        String message = "The body is missing or is not valid JSON";
+        if (e.getCause() instanceof MismatchedInputException wrong) {
+            String field = wrong.getPath().stream().map(Reference::getFieldName).filter(Objects::nonNull)
+                    .collect(Collectors.joining("."));
+            Class<?> wanted = wrong.getTargetType();
+            message = (field.isEmpty() ? "The body" : field) + (wanted != null && wanted.isEnum()
+                    ? " must be one of " + Arrays.toString(wanted.getEnumConstants()) : " has the wrong type");
+        }
+        return reply(HttpStatus.BAD_REQUEST, "BAD_REQUEST", message);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<Object> wrongType(MethodArgumentTypeMismatchException e) {
+        return reply(HttpStatus.BAD_REQUEST, "BAD_REQUEST", e.getName() + " is not valid");
+    }
+
+    /** Postgres cannot store this value, for example a name with a NUL character in it. */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    ResponseEntity<Object> cannotBeStored(DataIntegrityViolationException e) {
+        boolean badValue = e.getMostSpecificCause() instanceof SQLException sql && sql.getSQLState() != null
+                && sql.getSQLState().startsWith("22"); // the class "data exception" of the SQL standard
+        return badValue ? reply(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "A value contains characters that cannot be stored") : other(e);
     }
 
     /** The client closed the connection, as every tracking page does in the end. There is nobody to answer. */
