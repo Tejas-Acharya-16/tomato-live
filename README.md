@@ -1,17 +1,23 @@
 # Tomato Live
 
 Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redis.
-API docs at `/docs`. Design notes in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Live demo:** https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com
+**[Live demo](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)** ·
+**[API docs](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com/docs)** ·
+**[Design notes](ARCHITECTURE.md)**
+
+[![The dinner rush on the live link: tickets, riders on a map of Bengaluru, and the running count of double assignments, which is zero](docs/dinner-rush.jpg)](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)
+
+<sub>The live link, 15 seconds into a dinner rush. Map data © OpenStreetMap contributors.</sub>
 
 - **Start the dinner rush:** 30 orders and 12 riders in under a minute. At the end the page reads every
   order back from the server and checks that exactly one rider had it.
 - **Follow one order:** every call written out, with a forged and a replayed payment, the nearest rider's
   offer, live tracking over SSE, and support. Tick the box to watch an ignored offer time out after 30 s.
 
-The page plays the people; the server makes every decision through its public API. It exists only with `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and
-stand in for the payment provider; that stand-in pays only orders of accounts the demo created.
+The page plays the people; the server makes every decision through its public API. It exists only with
+`EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and stand in for the
+payment provider; that stand-in pays only orders of accounts the demo created.
 
 ## Run
 
@@ -49,7 +55,7 @@ On the live link the password is `tomato-demo-2026` (test accounts only).
 |---|---|
 | Order batching | Run the dinner rush: the bill at the end counts trips that carried two orders at once. Or give one rider two ready orders with drops under 1.5 km apart |
 | Surge-aware dispatch | `GET /api/ops/surge` (admin token) during a rush: waiting orders against online riders. From 5 waiting orders, drops up to 3 km apart are batched |
-| Rate limiting | Send more than 60 sign-ins in one minute: 429 with `Retry-After` |
+| Rate limiting | Send more than 60 sign-ins in one minute: 429 with `Retry-After`. A made-up `X-Forwarded-For` does not help |
 
 ## Request bodies
 
@@ -95,9 +101,11 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | What | Live link | Local machine |
 |---|---|---|
 | Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
-| Food ready to rider accepted, same run | p50 0.8 s, p95 1.4 s | p50 0.7 s, p95 1.2 s |
-| Double assignments, capacity violations, errors | 0 | 0 |
-| Contract and hostile-input checks (`contract_check.py --slow`) | 77 of 77 | 77 of 77 |
+| Food ready to rider accepted, same run | p50 0.8 s, p95 1.4 s (3.5 s in the first run after a restart) | p50 0.7 s, p95 1.2 s |
+| The same 300 orders within 10 s | 300 of 300, p95 4.8 s | 300 of 300, p95 3.3 s |
+| 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.2 s |
+| Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 85 of 85 | 85 of 85 |
 | Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
 | Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | not run | 3,000 to 3,600, p99 under 90 ms |
 | Machine rebooted without warning | back in 22 s by itself | not run |
