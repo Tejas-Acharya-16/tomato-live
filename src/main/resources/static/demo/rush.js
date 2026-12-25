@@ -1,5 +1,5 @@
 // The dinner rush: this page plays 1 customer account, 4 kitchens and 12 riders against the public API.
-import { $, accept, api, clearMap, drive, follow, metres, must, newKey, pin, ping, setStatus, sleep, ticket } from './common.js';
+import { $, accept, api, clearMap, drive, follow, metres, must, newKey, pin, ping, printBill, setStatus, sleep, ticket } from './common.js';
 import { pass } from './line.js';
 
 const ORDERS = 30;
@@ -13,19 +13,8 @@ const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.len
 
 /** An empty bill, so that the page has something to say from the first moment. */
 export function emptyBill() {
-  printBill([['Orders placed', `0 of ${ORDERS}`], ['Riders found', `0 of ${ORDERS}`], ['Delivered', `0 of ${ORDERS}`],
+  printBill('#bill', [['Orders placed', `0 of ${ORDERS}`], ['Riders found', `0 of ${ORDERS}`], ['Delivered', `0 of ${ORDERS}`],
     ['Trips with two orders at once', '0'], ['Food ready to rider accepted', 'not yet'], ['Orders given to two riders', '0', 'key']]);
-}
-
-function printBill(lines) {
-  $('#bill').replaceChildren(...lines.map(([name, value, kind]) => {
-    const row = document.createElement('div');
-    if (kind) row.className = kind;
-    row.innerHTML = '<dt></dt><span class="dots"></span><dd></dd>';
-    row.querySelector('dt').textContent = name;
-    row.querySelector('dd').textContent = value;
-    return row;
-  }));
 }
 
 /** Runs until everything is delivered, or until {@code wanted()} says that the visitor chose something else. */
@@ -61,7 +50,7 @@ export async function rush(wanted) {
       ['Orders given to two riders', String(twice), 'key']
     ];
     if (failures.length) lines.push(['Calls that failed', String(failures.length)]);
-    printBill(lines);
+    printBill('#bill', lines);
   }
 
   const count = station => { if (wanted()) pass(station); };

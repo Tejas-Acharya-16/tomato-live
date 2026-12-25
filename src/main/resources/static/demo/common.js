@@ -5,11 +5,16 @@ export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export const narrow = () => innerWidth <= 860;
 export const plain = status => status.replaceAll('_', ' ').toLowerCase();
 
+/** How many of this page's requests each server answered. */
+export const answeredBy = {};
+
 export async function api(method, path, { token, body, headers = {} } = {}) {
   const all = { ...headers };
   if (token) all.Authorization = 'Bearer ' + token;
   if (body !== undefined) all['Content-Type'] = 'application/json';
   const response = await fetch(path, { method, headers: all, body: body === undefined ? undefined : JSON.stringify(body) });
+  const server = response.headers.get('X-Served-By');
+  answeredBy[server] = (answeredBy[server] ?? 0) + 1;
   let data = null;
   try { data = await response.json(); } catch (e) { /* an empty body is fine */ }
   return { status: response.status, data };
@@ -121,6 +126,18 @@ export function pin(at, text, kind) {
   };
   pins.push(made);
   return made;
+}
+
+/** Lines of [name, value], printed like a restaurant bill. The third item makes a line stand out. */
+export function printBill(place, lines) {
+  $(place).replaceChildren(...lines.map(([name, value, kind]) => {
+    const row = document.createElement('div');
+    if (kind) row.className = kind;
+    row.innerHTML = '<dt></dt><span class="dots"></span><dd></dd>';
+    row.querySelector('dt').textContent = name;
+    row.querySelector('dd').textContent = value;
+    return row;
+  }));
 }
 
 /** A ticket on the rail. The state is making, fetching, coming or gone, and sets its colour. */

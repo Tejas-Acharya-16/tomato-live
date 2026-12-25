@@ -32,12 +32,22 @@ public class OpsController {
     private final SurgeQueue queue;
     private final OfferService offers;
     private final OrderController orderViews;
+    private final LiveNumbers numbers;
 
-    public OpsController(OrderRepository orders, SurgeQueue queue, OfferService offers, OrderController orderViews) {
+    public OpsController(OrderRepository orders, SurgeQueue queue, OfferService offers, OrderController orderViews,
+                         LiveNumbers numbers) {
         this.orders = orders;
         this.queue = queue;
         this.offers = offers;
         this.orderViews = orderViews;
+        this.numbers = numbers;
+    }
+
+    @Operation(summary = "Is dispatch healthy right now?", description = "Queue, waiting orders and how fast orders get their first offer.")
+    @GetMapping("/now")
+    LiveNumbers.Now now(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user) {
+        user.require(Role.ADMIN);
+        return numbers.read();
     }
 
     @Operation(summary = "Waiting orders against online riders", description = "From 5 waiting orders `surge` is true and riders batch over a longer detour.")

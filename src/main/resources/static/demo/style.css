@@ -157,6 +157,7 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
   @keyframes stamp { from { scale: 1.6; opacity: 0; } }
 }
 .proof .bill { margin-top: 18px; padding-top: 20px; }
+.proof .bill + h2 { margin-top: 44px; }
 .proof .bill div { padding: 5px 0; }
 .why { margin-top: 34px; }
 .why dt { font-weight: 700; }

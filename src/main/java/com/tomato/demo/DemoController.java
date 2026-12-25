@@ -13,16 +13,14 @@ import com.tomato.order.OrderService;
 import com.tomato.payment.PaymentController;
 import com.tomato.payment.SignatureVerifier;
 import io.swagger.v3.oas.annotations.Hidden;
+import java.time.Duration;
 import java.time.Instant;
-import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
@@ -80,9 +78,11 @@ public class DemoController {
             new Spot("Vikram", new Point(-0.0094, -0.0095)),
             new Spot("Nisha", new Point(0.0024, 0.0067)));
 
-    private static final int REMEMBERED = 500;
+    // In Redis, because the next request of the same visitor may reach the other server.
+    private static final String SESSIONS = "demo:sessions";
+    private static final String CUSTOMER_KEY = "demo:customer:";
 
-    private final AtomicInteger sessions = new AtomicInteger();
+    private final StringRedisTemplate redis;
     private final UserService users;
     private final JwtService jwt;
     private final OrderService orders;
@@ -90,17 +90,9 @@ public class DemoController {
     private final ObjectMapper json;
     private final String secret;
 
-    // Only customers made here may use the stand-in provider, so no other order can be marked paid with it.
-    private final Set<UUID> demoCustomers = Collections.synchronizedSet(Collections.newSetFromMap(
-            new LinkedHashMap<UUID, Boolean>() {
-                @Override
-                protected boolean removeEldestEntry(Map.Entry<UUID, Boolean> eldest) {
-                    return size() > REMEMBERED;
-                }
-            }));
-
-    public DemoController(UserService users, JwtService jwt, OrderService orders, PaymentController payments,
-                          ObjectMapper json, @Value("${app.webhook-secret}") String secret) {
+    public DemoController(StringRedisTemplate redis, UserService users, JwtService jwt, OrderService orders,
+                          PaymentController payments, ObjectMapper json, @Value("${app.webhook-secret}") String secret) {
+        this.redis = redis;
         this.users = users;
         this.jwt = jwt;
         this.orders = orders;
@@ -112,9 +104,9 @@ public class DemoController {
     /** Fresh accounts for one visitor: a single restaurant with three riders, or four with twelve for the rush. */
     @PostMapping("/session")
     Session session(@RequestParam(defaultValue = "false") boolean rush) {
-        Spot area = AREAS.get(Math.floorMod(sessions.getAndIncrement(), AREAS.size()));
+        Spot area = AREAS.get((int) (redis.opsForValue().increment(SESSIONS) % AREAS.size()));
         Actor customer = actor(area, Role.CUSTOMER, CUSTOMER, 0);
-        demoCustomers.add(customer.id());
+        redis.opsForValue().set(CUSTOMER_KEY + customer.id(), "1", Duration.ofHours(1));
         return new Session(area.name(),
                 RESTAURANTS.stream().limit(rush ? 4 : 1).map(r -> actor(area, Role.RESTAURANT, r, 0)).toList(),
                 customer,
@@ -126,7 +118,8 @@ public class DemoController {
     Map<String, Object> pay(@RequestAttribute("user") AuthUser user, @PathVariable UUID orderId)
             throws JsonProcessingException {
         user.require(Role.CUSTOMER);
-        if (!demoCustomers.contains(user.id())) throw ApiException.forbidden();
+        // Only customers made here may use the stand-in provider, so no other order can be marked paid with it.
+        if (!redis.hasKey(CUSTOMER_KEY + user.id())) throw ApiException.forbidden();
         Order order = orders.visibleTo(user, orderId);
         byte[] body = json.writeValueAsBytes(Map.of("id", "demo_" + UUID.randomUUID(), "type", "payment.succeeded",
                 "data", Map.of("order_id", order.id(), "amount", order.total())));

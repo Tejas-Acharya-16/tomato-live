@@ -73,6 +73,8 @@
     </div>
 
     <aside class="proof">
+      <h2>This link, right now</h2>
+      <dl id="now" class="bill"></dl>
       <h2>Load test on this link</h2>
       <dl class="bill">
         <div><dt>Moving riders</dt><span class="dots"></span><dd>100</dd></div>
@@ -92,6 +94,9 @@
         <dd>The database clock decides, not the phone and not the worker.</dd>
         <dt>Why a refund is never lost and never paid twice</dt>
         <dd>It is written down in the same transaction as the cancellation, then sent with a key the provider knows.</dd>
+        <dt>Why a crash does not lose an order</dt>
+        <dd>Two servers share the work. If one dies, its open changes roll back, its jobs are still in the queue, and the
+          load balancer sends every request to the other one.</dd>
         <dt>Why the second customer on a trip is told the truth</dt>
         <dd>The arrival time follows the rider from stop to stop, so it includes the first delivery.</dd>
         <dt>Why 10,000 riders do not slow it down</dt>

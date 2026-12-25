@@ -1,5 +1,6 @@
 import { $ } from './common.js';
 import './attacks.js';
+import './ops.js';
 import { clearLine } from './line.js';
 import { oneOrder } from './one-order.js';
 import { emptyBill, rush } from './rush.js';
