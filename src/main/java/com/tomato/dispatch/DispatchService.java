@@ -177,7 +177,7 @@ public class DispatchService {
         db.sql("UPDATE orders SET status = 'CANCELLED', updated_at = now() WHERE id = ?").param(order.id()).update();
         db.sql("DELETE FROM dispatch_jobs WHERE order_id = ?").param(order.id()).update();
         orders.addEvent(order.id(), OrderStatus.CANCELLED.name(), "no rider found in " + giveUpMinutes + " minutes");
-        events.publishEvent(new OrderChanged(order.id()));
+        events.publishEvent(new OrderChanged(order.id(), null));
     }
 
     /** Who to ask, best first: riders already collecting nearby, then everybody else by distance. */

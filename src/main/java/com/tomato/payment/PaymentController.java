@@ -101,7 +101,7 @@ public class PaymentController {
         if (!order.paid()) {
             db.sql("UPDATE orders SET paid = TRUE, updated_at = now() WHERE id = ?").param(orderId).update();
             orders.addEvent(orderId, order.status().name(), "payment received");
-            events.publishEvent(new OrderChanged(orderId));
+            events.publishEvent(new OrderChanged(orderId, order.riderId()));
         }
         return false;
     }

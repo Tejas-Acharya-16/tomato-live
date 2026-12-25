@@ -41,6 +41,25 @@ public class OrderRepository {
         return db.sql(SELECT + " WHERE o.id IN (:ids)").param("ids", ids).query(OrderRepository::map).list();
     }
 
+    /** Everything this rider still has to collect or deliver. */
+    public List<Order> carriedBy(UUID riderId) {
+        return db.sql(SELECT + " WHERE o.rider_id = ? AND o.status IN ('READY','PICKED_UP')")
+                .param(riderId).query(OrderRepository::map).list();
+    }
+
+    /** The median of this kitchen's last 20 orders, or empty while there are fewer than 5 to learn from. */
+    public Optional<Long> usualCookingSeconds(UUID restaurantId) {
+        return db.sql("""
+                        SELECT round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM ready.at - accepted.at)))::bigint
+                          FROM (SELECT id FROM orders WHERE restaurant_id = ? AND status IN ('READY','PICKED_UP','DELIVERED')
+                                 ORDER BY created_at DESC LIMIT 20) recent
+                          JOIN order_events accepted ON accepted.order_id = recent.id AND accepted.status = 'ACCEPTED' AND accepted.note IS NULL
+                          JOIN order_events ready    ON ready.order_id    = recent.id AND ready.status = 'READY' AND ready.note IS NULL
+                        HAVING count(*) >= 5
+                        """)
+                .param(restaurantId).query(Long.class).optional();
+    }
+
     /** Row lock held until the transaction ends. Every writer of an order goes through this first. */
     public Order lock(UUID id) {
         return db.sql(SELECT + " WHERE o.id = ? FOR NO KEY UPDATE OF o").param(id).query(OrderRepository::map).optional()
@@ -97,6 +116,7 @@ public class OrderRepository {
                 rs.getObject("restaurant_id", UUID.class), rs.getObject("rider_id", UUID.class),
                 OrderStatus.valueOf(rs.getString("status")), rs.getBoolean("paid"), rs.getBigDecimal("total"),
                 rs.getString("items"), drop, pickup, rs.getString("request_hash"),
-                rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("updated_at", OffsetDateTime.class).toInstant());
     }
 }

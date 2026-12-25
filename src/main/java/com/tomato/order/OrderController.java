@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonRawValue;
 import com.tomato.auth.AuthUser;
 import com.tomato.common.Point;
 import com.tomato.rider.LocationStore;
-import com.tomato.tracking.Eta;
+import com.tomato.tracking.EtaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -42,11 +42,13 @@ public class OrderController {
     private final OrderService service;
     private final OrderRepository orders;
     private final LocationStore locations;
+    private final EtaService etas;
 
-    public OrderController(OrderService service, OrderRepository orders, LocationStore locations) {
+    public OrderController(OrderService service, OrderRepository orders, LocationStore locations, EtaService etas) {
         this.service = service;
         this.orders = orders;
         this.locations = locations;
+        this.etas = etas;
     }
 
     @Operation(summary = "Place an order (customer)", description = "201 for a new order. Repeating the request with the"
@@ -80,6 +82,6 @@ public class OrderController {
         Point rider = o.riderId() == null || o.status().isFinal() ? null : locations.positionOf(o.riderId());
         return new View(o.id(), o.status(), o.total(), o.paid(),
                 o.paid() && o.status() == OrderStatus.CANCELLED, o.restaurantId(), o.customerId(), o.riderId(),
-                o.itemsJson(), o.drop(), o.createdAt(), rider, Eta.seconds(o, rider), orders.events(o.id()));
+                o.itemsJson(), o.drop(), o.createdAt(), rider, etas.seconds(o, rider), orders.events(o.id()));
     }
 }

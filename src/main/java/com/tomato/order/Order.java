@@ -7,4 +7,4 @@ import java.util.UUID;
 
 public record Order(UUID id, UUID customerId, UUID restaurantId, UUID riderId, OrderStatus status, boolean paid,
                     BigDecimal total, String itemsJson, Point drop, Point pickup, String requestHash,
-                    Instant createdAt) {}
+                    Instant createdAt, Instant changedAt) {}

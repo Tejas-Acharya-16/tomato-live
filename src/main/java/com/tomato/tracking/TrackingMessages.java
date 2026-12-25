@@ -39,8 +39,10 @@ public class TrackingMessages {
         listener.setConnectionFactory(connections);
         // One thread keeps the positions of a rider in order. It only looks things up; the hub pushes on threads of its own.
         listener.setTaskExecutor(Executors.newSingleThreadExecutor(Thread.ofVirtual().factory()));
-        listener.addMessageListener((message, pattern) -> hub.orderChanged(UUID.fromString(message.toString())),
-                ChannelTopic.of(ORDER_CHANGED));
+        listener.addMessageListener((message, pattern) -> {
+            String[] part = message.toString().split(" "); // order, and its rider if there is one
+            hub.orderChanged(UUID.fromString(part[0]), part.length > 1 ? UUID.fromString(part[1]) : null);
+        }, ChannelTopic.of(ORDER_CHANGED));
         listener.addMessageListener((message, pattern) -> {
             String[] part = message.toString().split(" "); // rider, lat, lng
             hub.riderMoved(UUID.fromString(part[0]), new Point(Double.valueOf(part[1]), Double.valueOf(part[2])));
@@ -70,9 +72,10 @@ public class TrackingMessages {
     public void announce(OrderChanged change) {
         Thread.startVirtualThread(() -> {
             try {
-                redis.convertAndSend(ORDER_CHANGED, change.orderId().toString());
+                String rider = change.riderId() == null ? "" : " " + change.riderId();
+                redis.convertAndSend(ORDER_CHANGED, change.orderId() + rider);
             } catch (DataAccessException e) {
-                hub.orderChanged(change.orderId()); // no Redis: at least the customers on this server hear it
+                hub.orderChanged(change.orderId(), change.riderId()); // no Redis: at least the customers on this server hear it
             }
         });
     }

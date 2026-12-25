@@ -12,7 +12,7 @@ import com.tomato.order.OrderRepository;
 import com.tomato.order.OrderService;
 import com.tomato.order.OrderStatus;
 import com.tomato.rider.LocationStore;
-import com.tomato.tracking.Eta;
+import com.tomato.tracking.EtaService;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -48,14 +48,16 @@ public class SupportService {
     private final OrderService orderService;
     private final OrderRepository orders;
     private final LocationStore locations;
+    private final EtaService etas;
     private final LlmClient llm;
     private final ObjectMapper json;
 
-    public SupportService(OrderService orderService, OrderRepository orders, LocationStore locations,
+    public SupportService(OrderService orderService, OrderRepository orders, LocationStore locations, EtaService etas,
                           LlmClient llm, ObjectMapper json) {
         this.orderService = orderService;
         this.orders = orders;
         this.locations = locations;
+        this.etas = etas;
         this.llm = llm;
         this.json = json;
     }
@@ -135,7 +137,7 @@ public class SupportService {
                 var rider = order.riderId() == null ? null : locations.positionOf(order.riderId());
                 out.put("status", order.status().name()).put("paid", order.paid())
                         .put("rider_assigned", order.riderId() != null);
-                Long eta = Eta.seconds(order, rider);
+                Long eta = etas.seconds(order, rider);
                 if (eta != null) {
                     out.put("eta_minutes", Math.max(1, eta / 60));
                     minutes.add(Math.max(1, eta / 60));
@@ -186,10 +188,17 @@ public class SupportService {
                 || (!cancelled && CANCELLED.matcher(text).find());
     }
 
-    private static final Pattern DELIVERED = Pattern.compile("(?i)\\bdelivered\\b");
-    private static final Pattern PICKED_UP = Pattern.compile("(?i)\\b(picked[ _]up|on (the|its) way|out for delivery)\\b");
-    private static final Pattern CANCELLED = Pattern.compile("(?i)\\bcancell?ed\\b");
-    private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*-?\\s*min");
+    // English, then Hindi in Latin letters ("deliver ho gaya hai"), then Hindi in its own script.
+    private static final Pattern DELIVERED = stage("\\bdelivered\\b"
+            + "|\\b(deliver|pahu(n)?ch|mil)( ho)? (gay[aei]|chuk[aei])\\b|डिलीवर|डिलिवर|पहु[ँं]च (गया|गई|चुका|चुकी)|मिल (गया|चुका)");
+    private static final Pattern PICKED_UP = stage("\\b(picked[ _]up|on (the|its) way|out for delivery)\\b"
+            + "|\\bpick(ed)?[ -]?up( kar)?( ho| liya)? (gay[aei]|chuk[aei]|hai)\\b|\\braste me|पिक ?-?अप|रास्ते में");
+    private static final Pattern CANCELLED = stage("\\bcancell?ed\\b|\\bcancel( ho| kar)? (gay[aei]|chuk[aei]|diya)\\b|कैंसल|कैंसिल|रद्द");
+
+    private static Pattern stage(String names) {
+        return Pattern.compile(names, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
+    private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*-?\\s*(min|मिनट|मिनिट)");
 
     /** The model may only quote a number of minutes that a tool actually returned. */
     static boolean minutesComeFromTools(String text, Set<Long> allowed) {
@@ -202,7 +211,7 @@ public class SupportService {
 
     private String template(Order order, DelayClassifier.Delay delay) {
         var rider = order.riderId() == null ? null : locations.positionOf(order.riderId());
-        Long eta = Eta.seconds(order, rider);
+        Long eta = etas.seconds(order, rider);
         String text = "Your order is " + order.status().name().replace('_', ' ') + ".";
         if (delay.reason() != DelayClassifier.Reason.ON_TIME && delay.reason() != DelayClassifier.Reason.NOT_ACTIVE) {
             text += " It is late because " + delay.explanation() + " (" + delay.minutesInStage() + " minutes so far).";

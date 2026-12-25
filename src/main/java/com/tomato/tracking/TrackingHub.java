@@ -5,6 +5,7 @@ import com.tomato.order.Order;
 import com.tomato.order.OrderRepository;
 import com.tomato.rider.LocationStore;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -40,6 +41,7 @@ public class TrackingHub {
         final ReentrantLock sending = new ReentrantLock();
         final AtomicReference<Point> unsentPosition = new AtomicReference<>();
         volatile Order order;
+        volatile Eta.Basis basis;
 
         boolean isWaitingFor(UUID riderId) {
             Order o = order;
@@ -60,10 +62,12 @@ public class TrackingHub {
     private final Map<UUID, Set<UUID>> watchedByRider = new ConcurrentHashMap<>();
     private final OrderRepository orders;
     private final LocationStore locations;
+    private final EtaService etas;
 
-    public TrackingHub(OrderRepository orders, LocationStore locations) {
+    public TrackingHub(OrderRepository orders, LocationStore locations, EtaService etas) {
         this.orders = orders;
         this.locations = locations;
+        this.etas = etas;
     }
 
     public SseEmitter subscribe(UUID orderId) {
@@ -84,8 +88,13 @@ public class TrackingHub {
         return emitter;
     }
 
-    public void orderChanged(UUID orderId) {
+    /** The other orders of the same rider get a new ETA too: a stop was added to their way, or is done. */
+    public void orderChanged(UUID orderId, UUID riderId) {
         push(orderId, channel -> sendStatus(orderId, channel, channel.emitters));
+        if (riderId == null) return;
+        for (UUID other : watchedByRider.getOrDefault(riderId, Set.of())) {
+            if (!other.equals(orderId)) push(other, channel -> sendStatus(other, channel, channel.emitters));
+        }
     }
 
     public void riderMoved(UUID riderId, Point at) {
@@ -97,7 +106,7 @@ public class TrackingHub {
                 // If a push is already waiting for its turn, it will pick up this newer position.
                 push(orderId, c -> {
                     Point newest = c.unsentPosition.getAndSet(null);
-                    if (newest != null) sendAll(orderId, c.emitters, message(snapshot("location", c.order, newest)));
+                    if (newest != null) sendAll(orderId, c.emitters, message(snapshot("location", c, newest)));
                 });
             }
         }
@@ -125,6 +134,7 @@ public class TrackingHub {
     private void sendStatus(UUID orderId, Channel channel, Set<SseEmitter> to) {
         Order order = orders.get(orderId);
         channel.order = order;
+        channel.basis = etas.basisOf(order);
         if (order.riderId() != null) {
             watchedByRider.compute(order.riderId(), (id, watched) -> {
                 Set<UUID> set = watched == null ? ConcurrentHashMap.newKeySet() : watched;
@@ -132,11 +142,12 @@ public class TrackingHub {
                 return set;
             });
         }
-        sendAll(orderId, to, message(snapshot("status", order, null)));
+        sendAll(orderId, to, message(snapshot("status", channel, null)));
         if (order.status().isFinal()) to.forEach(SseEmitter::complete); // nothing more will ever change
     }
 
-    private Map<String, Object> snapshot(String type, Order order, Point at) {
+    private Map<String, Object> snapshot(String type, Channel channel, Point at) {
+        Order order = channel.order;
         Point rider = at != null || order.riderId() == null || order.status().isFinal()
                 ? at : locations.positionOf(order.riderId());
         Map<String, Object> data = new HashMap<>();
@@ -145,7 +156,7 @@ public class TrackingHub {
         data.put("status", order.status());
         data.put("rider_id", order.riderId());
         data.put("rider_location", rider);
-        data.put("eta_seconds", Eta.seconds(order, rider));
+        data.put("eta_seconds", Eta.seconds(order, rider, channel.basis, Instant.now()));
         return data;
     }
 
@@ -195,7 +206,7 @@ public class TrackingHub {
     void catchUp() {
         for (Order now : orders.all(channels.keySet())) {
             Channel channel = channels.get(now.id());
-            if (channel != null && channel.missed(now)) orderChanged(now.id());
+            if (channel != null && channel.missed(now)) orderChanged(now.id(), now.riderId());
         }
     }
 

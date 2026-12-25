@@ -136,7 +136,7 @@ public class OrderService {
             // The worker gives the space back and offers it on. Dispatch never runs inside a request.
             db.sql("INSERT INTO freed_slots(rider_id) VALUES (?)").param(order.riderId()).update();
         }
-        events.publishEvent(new OrderChanged(orderId));
+        events.publishEvent(new OrderChanged(orderId, order.riderId()));
         return orders.get(orderId);
     }
 

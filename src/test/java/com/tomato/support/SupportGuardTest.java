@@ -16,7 +16,7 @@ class SupportGuardTest {
     private static Order order(OrderStatus status) {
         Point here = new Point(12.97, 77.59);
         return new Order(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), null, status, true,
-                BigDecimal.TEN, "[]", here, here, "h", Instant.now());
+                BigDecimal.TEN, "[]", here, here, "h", Instant.now(), Instant.now());
     }
 
     @Test
@@ -29,6 +29,20 @@ class SupportGuardTest {
         // Honest, but easy to misread, so the customer gets the plain facts instead.
         assertEquals(true, SupportService.namesAStageNotReached("I cannot confirm it was delivered.", preparing));
         assertEquals(false, SupportService.namesAStageNotReached("The restaurant accepted it just now.", preparing));
+    }
+
+    @Test
+    void readsHindiInBothScripts() {
+        Order preparing = order(OrderStatus.ACCEPTED);
+        for (String lie : new String[] {"Aapka order deliver ho gaya hai.", "Order pahunch gaya hai.", "आपका ऑर्डर डिलीवर हो गया है।",
+                "Rider ne pick up kar liya hai.", "आपका ऑर्डर रास्ते में है।", "Order cancel ho gaya.", "ऑर्डर रद्द हो गया है।"}) {
+            assertEquals(true, SupportService.namesAStageNotReached(lie, preparing), lie);
+        }
+        assertEquals(false, SupportService.namesAStageNotReached("Restaurant khana bana raha hai, 12 minute lagenge.", preparing));
+        assertEquals(false, SupportService.namesAStageNotReached("आपका ऑर्डर तैयार हो रहा है।", preparing));
+        assertEquals(false, SupportService.namesAStageNotReached("Order pick up ho gaya hai.", order(OrderStatus.PICKED_UP)));
+        assertEquals(false, SupportService.minutesComeFromTools("ऑर्डर 5 मिनट में आएगा।", Set.of(12L)));
+        assertEquals(true, SupportService.minutesComeFromTools("ऑर्डर 12 मिनट में आएगा।", Set.of(12L)));
     }
 
     @Test

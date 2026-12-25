@@ -59,7 +59,7 @@ public class OfferService {
         db.sql("INSERT INTO freed_slots(rider_id) VALUES (?)").param(order.riderId()).update();
         db.sql("INSERT INTO dispatch_jobs(order_id) VALUES (?) ON CONFLICT DO NOTHING").param(orderId).update();
         orders.addEvent(orderId, order.status().name(), "looking for another rider");
-        events.publishEvent(new OrderChanged(orderId));
+        events.publishEvent(new OrderChanged(orderId, order.riderId()));
         return orders.get(orderId);
     }
 
@@ -97,7 +97,7 @@ public class OfferService {
         db.sql("UPDATE orders SET rider_id = ?, updated_at = now() WHERE id = ?").params(riderId, order.id()).update();
         db.sql("UPDATE offers SET status = 'ACCEPTED' WHERE id = ?").param(offerId).update();
         orders.addEvent(order.id(), order.status().name(), "rider assigned");
-        events.publishEvent(new OrderChanged(order.id()));
+        events.publishEvent(new OrderChanged(order.id(), riderId));
         return orders.get(order.id());
     }
 }
