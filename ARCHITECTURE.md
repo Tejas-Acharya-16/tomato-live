@@ -63,7 +63,7 @@ instead of 1.5 km. `GET /api/ops/surge` shows demand against online riders.
 
 Bodies over 64 KB get 413. Money is range-checked before arithmetic. Rate limits apply to sign-in,
 test-actor creation, support questions and order creation, and fail open if Redis is down.
-An LLM answer is thrown away if it claims a stage the order has not reached, or quotes a number of
+An LLM answer is thrown away if it names a stage the order has not reached, or quotes a number of
 minutes that no tool returned.
 
 ## When something fails

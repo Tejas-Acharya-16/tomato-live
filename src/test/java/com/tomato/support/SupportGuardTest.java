@@ -22,18 +22,20 @@ class SupportGuardTest {
     @Test
     void rejectsAStageTheOrderHasNotReached() {
         Order preparing = order(OrderStatus.ACCEPTED);
-        assertEquals(true, SupportService.contradicts("Your order has been delivered.", preparing));
-        assertEquals(true, SupportService.contradicts("Your food is on its way!", preparing));
-        assertEquals(true, SupportService.contradicts("It was picked up.", preparing));
-        assertEquals(false, SupportService.contradicts("It has not been delivered; it will be picked up soon.", preparing));
-        assertEquals(false, SupportService.contradicts("I can share more once it has been picked up.", preparing));
-        assertEquals(true, SupportService.contradicts("When I checked, it was delivered.", preparing));
-        assertEquals(false, SupportService.contradicts("Your food is on its way.", order(OrderStatus.PICKED_UP)));
-        // Two honest answers from the live log that used to be thrown away, and a lie dressed like them.
-        assertEquals(false, SupportService.contradicts("I cannot confirm your order was delivered, as it is PLACED.", preparing));
-        assertEquals(false, SupportService.contradicts(
-                "I cannot confirm your order has been delivered as it is still on the way.", order(OrderStatus.PICKED_UP)));
-        assertEquals(true, SupportService.contradicts("I cannot say why but it was delivered.", preparing));
+        assertEquals(true, SupportService.namesAStageNotReached("Your order has been delivered.", preparing));
+        assertEquals(true, SupportService.namesAStageNotReached("Your food is on its way!", preparing));
+        assertEquals(true, SupportService.namesAStageNotReached("The status is PICKED_UP.", preparing));
+        assertEquals(true, SupportService.namesAStageNotReached("It was cancelled.", preparing));
+        // Honest, but easy to misread, so the customer gets the plain facts instead.
+        assertEquals(true, SupportService.namesAStageNotReached("I cannot confirm it was delivered.", preparing));
+        assertEquals(false, SupportService.namesAStageNotReached("The restaurant accepted it just now.", preparing));
+    }
+
+    @Test
+    void acceptsTheStageTheOrderIsInAndTheOnesBefore() {
+        assertEquals(false, SupportService.namesAStageNotReached("Your food is on its way.", order(OrderStatus.PICKED_UP)));
+        assertEquals(false, SupportService.namesAStageNotReached("Picked up, then delivered.", order(OrderStatus.DELIVERED)));
+        assertEquals(false, SupportService.namesAStageNotReached("The order was cancelled.", order(OrderStatus.CANCELLED)));
     }
 
     @Test

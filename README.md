@@ -131,7 +131,8 @@ minutes, so the difference lies between the offer and the rider's answer, not in
 | A restart took 32 s while anybody was tracking an order | Shutdown waited for streams that never end | Streams are closed first; now under 1 s |
 | A test restaurant could be 1.5 km from the point the tester asked for | Positions were scattered around `near` | Restaurants stand exactly at `near`, so "the nearest rider" is the one the tester expects |
 | A strict SSE client failed on the keep-alive line | It was sent as data that is not JSON | It is an SSE comment, which clients skip |
-| Honest AI answers such as "I cannot confirm it was delivered" were thrown away | The check saw "was delivered" and took it for a claim | Text after "cannot confirm" no longer counts as a claim; both answers from the live log are test cases |
+| The AI said "I cannot confirm it was delivered" for an order still in the kitchen | True, but a customer in a hurry reads "was delivered" | An answer that names a stage the order has not reached is replaced by the plain facts, and the prompt says so too |
+| "Why is it taking so long?" sometimes got the template although the AI was up | The model read the three tools one at a time and had no turn left to answer | One more turn; `theModelMayReadEveryToolOneAtATime` fails without it |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
 ## AI usage log

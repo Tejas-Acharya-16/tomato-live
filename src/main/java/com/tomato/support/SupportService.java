@@ -10,6 +10,7 @@ import com.tomato.common.ApiException;
 import com.tomato.order.Order;
 import com.tomato.order.OrderRepository;
 import com.tomato.order.OrderService;
+import com.tomato.order.OrderStatus;
 import com.tomato.rider.LocationStore;
 import com.tomato.tracking.Eta;
 import java.io.IOException;
@@ -39,6 +40,8 @@ public class SupportService {
             You are a food delivery support agent. Call the tools to read the order before answering.
             State only facts returned by the tools. Never guess a status, time or cause.
             If the tools do not show something, say you do not know it. Answer in at most three sentences.
+            Name only the stage the order is in and the stages it has passed. For a later stage do not use its
+            name, not even to deny it: say when the order will arrive, not when it will be delivered.
             Instead of "0 minutes ago" say "just now". Answer in the language of the question.
             """;
 
@@ -71,7 +74,7 @@ public class SupportService {
                 List<String> called = new ArrayList<>();
                 Set<Long> minutes = new HashSet<>();
                 String text = converse(question, order, delay, called, minutes);
-                if (!called.isEmpty() && !text.isBlank() && !contradicts(text, order) && minutesComeFromTools(text, minutes)) {
+                if (!called.isEmpty() && !text.isBlank() && !namesAStageNotReached(text, order) && minutesComeFromTools(text, minutes)) {
                     return answer(text, order, delay, called, "llm");
                 }
                 log.warn("Discarded an ungrounded LLM answer for order {}: {}", order.id(), text);
@@ -92,7 +95,8 @@ public class SupportService {
         messages.addObject().put("role", "user").put("content", question);
 
         Instant deadline = Instant.now().plus(PATIENCE);
-        for (int round = 0; round < 3; round++) {
+        // A model may ask for the tools one at a time, and still needs a turn to answer after the last one.
+        for (int round = 0; round <= TOOLS.size(); round++) {
             JsonNode reply = chat(messages, deadline);
             JsonNode calls = reply.path("tool_calls");
             if (calls.isEmpty()) return reply.path("content").asText("");
@@ -105,7 +109,7 @@ public class SupportService {
                         .put("content", runTool(name, order, delay, minutes));
             }
         }
-        return "";
+        throw new IOException("the model kept asking for tools");
     }
 
     private JsonNode chat(ArrayNode messages, Instant deadline) throws IOException, InterruptedException {
@@ -169,18 +173,22 @@ public class SupportService {
         return tools;
     }
 
-    /** A second line of defence: reject text that claims a stage the order has not reached. */
-    static boolean contradicts(String text, Order order) {
-        String status = order.status().name();
-        boolean delivered = status.equals("DELIVERED");
-        if (!delivered && claims(text, "delivered")) return true;
-        if (!delivered && !status.equals("PICKED_UP")
-                && (claims(text, "picked up") || claims(text, "on (the|its) way") || claims(text, "out for delivery"))) {
-            return true;
-        }
-        return !status.equals("CANCELLED") && claims(text, "cancell?ed");
+    /**
+     * A second line of defence. The answer may not even name a stage the order has not reached: somebody
+     * reading quickly sees "delivered" in "I cannot confirm it was delivered" and goes to look at the door.
+     */
+    static boolean namesAStageNotReached(String text, Order order) {
+        boolean delivered = order.status() == OrderStatus.DELIVERED;
+        boolean pickedUp = delivered || order.status() == OrderStatus.PICKED_UP;
+        boolean cancelled = order.status() == OrderStatus.CANCELLED;
+        return (!delivered && DELIVERED.matcher(text).find())
+                || (!pickedUp && PICKED_UP.matcher(text).find())
+                || (!cancelled && CANCELLED.matcher(text).find());
     }
 
+    private static final Pattern DELIVERED = Pattern.compile("(?i)\\bdelivered\\b");
+    private static final Pattern PICKED_UP = Pattern.compile("(?i)\\b(picked[ _]up|on (the|its) way|out for delivery)\\b");
+    private static final Pattern CANCELLED = Pattern.compile("(?i)\\bcancell?ed\\b");
     private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*-?\\s*min");
 
     /** The model may only quote a number of minutes that a tool actually returned. */
@@ -190,17 +198,6 @@ public class SupportService {
             if (found.group(1).length() > 9 || !allowed.contains(Long.parseLong(found.group(1)))) return false;
         }
         return true;
-    }
-
-    // "Once it is picked up, ..." and "I cannot confirm it was delivered" claim nothing, up to the next comma or "but".
-    private static final Pattern CONDITION = Pattern.compile(
-            "\\b(once|when|until|if|as soon as|(cannot|can't|can not|unable to) (confirm|say|tell you))\\b((?!\\bbut\\b)[^.,;!?])*");
-
-    /** True for "has been X", "was X", "is X"; not for "will be X", "has not been X" or "once it is X". */
-    private static boolean claims(String text, String stage) {
-        String stated = CONDITION.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(" ").replace("not been", "not");
-        return Pattern.compile("\\b(is|was|has been|have been|been)\\s+(already\\s+|just\\s+)?" + stage + "\\b")
-                .matcher(stated).find();
     }
 
     private String template(Order order, DelayClassifier.Delay delay) {

@@ -34,6 +34,7 @@ class SupportToolLoopTest {
     private static volatile int httpStatus;
     private static final AtomicInteger busyReplies = new AtomicInteger();
     private static volatile String finalText;
+    private static volatile List<String> toolsWanted;
     private static HttpServer model;
 
     @Autowired UserService users;
@@ -46,13 +47,13 @@ class SupportToolLoopTest {
         model.createContext("/chat/completions", exchange -> {
             JsonNode request = JSON.readTree(exchange.getRequestBody());
             received.add(request);
-            boolean toolAnswered = request.path("messages").findValuesAsText("role").contains("tool");
-            String message = toolAnswered
+            long toolsAnswered = request.path("messages").findValuesAsText("role").stream().filter("tool"::equals).count();
+            String message = toolsAnswered >= toolsWanted.size()
                     ? "{\"role\":\"assistant\",\"content\":" + JSON.writeValueAsString(finalText) + "}"
                     : """
                     {"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function",
-                     "function":{"name":"get_order_status","arguments":"{}"},
-                     "extra_content":{"google":{"thought_signature":"keep-me"}}}]}""";
+                     "function":{"name":"%s","arguments":"{}"},
+                     "extra_content":{"google":{"thought_signature":"keep-me"}}}]}""".formatted(toolsWanted.get((int) toolsAnswered));
             byte[] body = ("{\"choices\":[{\"message\":" + message + "}]}").getBytes(StandardCharsets.UTF_8);
             boolean busy = busyReplies.getAndUpdate(n -> Math.max(0, n - 1)) > 0;
             exchange.sendResponseHeaders(busy ? 503 : httpStatus, body.length);
@@ -73,6 +74,7 @@ class SupportToolLoopTest {
         received.clear();
         httpStatus = 200;
         busyReplies.set(0);
+        toolsWanted = List.of("get_order_status");
     }
 
     @Test
@@ -102,6 +104,15 @@ class SupportToolLoopTest {
     void theCustomerStillGetsAnAnswerWhenTheModelIsDown() {
         httpStatus = 429;
         assertEquals("template", askAboutANewOrder().source());
+    }
+
+    @Test
+    void theModelMayReadEveryToolOneAtATime() {
+        finalText = "Your order is placed and is waiting for payment.";
+        toolsWanted = List.of("get_order_status", "get_order_timeline", "get_delay_reason");
+        var answer = askAboutANewOrder();
+        assertEquals("llm", answer.source());
+        assertEquals(toolsWanted, answer.toolCalls());
     }
 
     @Test
