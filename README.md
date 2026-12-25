@@ -101,7 +101,8 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | What | Live link | Local machine |
 |---|---|---|
 | Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
-| Food ready to rider accepted, same run | p50 0.8 s, p95 1.4 s (3.5 s in the first run after a restart) | p50 0.7 s, p95 1.2 s |
+| Food ready to first offer, same run, read from the database (`latency.sql`) | p50 0.15 s, p95 0.29 s | p50 0.15 s, p95 0.30 s |
+| Food ready to rider accepted, seen by the test riders | p50 0.8 to 0.9 s, p95 1.4 to 5.7 s | p50 0.8 s, p95 1.2 s |
 | The same 300 orders within 10 s | 300 of 300, p95 4.8 s | 300 of 300, p95 3.3 s |
 | 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.2 s |
 | Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
@@ -110,8 +111,9 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | not run | 3,000 to 3,600, p99 under 90 ms |
 | Machine rebooted without warning | back in 22 s by itself | not run |
 
-Simulated riders accept as soon as they see an offer. The live times include the network between
-Azure Cloud Shell, where the script ran, and the server.
+Simulated riders look for offers once a second and accept at once. The live runs came from Azure Cloud Shell.
+Their p95 moved between 1.4 and 5.7 s while the offers themselves went out within 0.3 s in every one of those
+minutes, so the difference lies between the offer and the rider's answer, not in the dispatch queue.
 
 ## What hostile testing broke, and the fix
 
@@ -129,6 +131,7 @@ Azure Cloud Shell, where the script ran, and the server.
 | A restart took 32 s while anybody was tracking an order | Shutdown waited for streams that never end | Streams are closed first; now under 1 s |
 | A test restaurant could be 1.5 km from the point the tester asked for | Positions were scattered around `near` | Restaurants stand exactly at `near`, so "the nearest rider" is the one the tester expects |
 | A strict SSE client failed on the keep-alive line | It was sent as data that is not JSON | It is an SSE comment, which clients skip |
+| Honest AI answers such as "I cannot confirm it was delivered" were thrown away | The check saw "was delivered" and took it for a claim | Text after "cannot confirm" no longer counts as a claim; both answers from the live log are test cases |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
 ## AI usage log

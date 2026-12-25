@@ -74,12 +74,14 @@ minutes that no tool returned.
 | Redis is down | Orders, payments and status changes still work, without rider positions. Pings and dispatch answer 503 or wait, and recover by themselves |
 | Postgres is down | 503 after 5 s, not a hanging request |
 | One order always fails to dispatch | It is moved back 10 s each time, so it cannot block the orders behind it |
-| The AI is slow or down | After 12 s in total the customer gets a template answer with the same facts |
+| The AI is slow or down | A busy reply is retried once. After 12 s in total the customer gets a template answer with the same facts |
 | A rider accepts but never comes | `GET /api/ops/delays` shows it. `POST /api/ops/orders/:id/reassign` finds another rider. A person decides, because a silent rider may be two minutes away |
 | A tracking client reads slowly | Pushes run on one virtual thread each and lock only their own order, so other orders are not delayed |
 
 ## Known gaps
 
+- The check on AI answers reads English. In other languages only the minutes are checked, so clients
+  should show the `status` field, which always comes from the database.
 - A paid order that is cancelled shows `refund_due: true`. Nothing sends the money back.
 - The webhook accepts signatures up to 300 s old; repeats inside that window are stopped by the event id.
 
