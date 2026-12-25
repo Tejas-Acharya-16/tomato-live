@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Is the live link still fit to be judged? Needs no secret. GitHub runs it every 2 hours and mails when it fails.
+# Is the live link still fit to be judged? Needs no secret. Also the workflow "live link" under Actions.
 #   bash scripts/live_check.sh https://<live-link>
 set -euo pipefail
 base=${1:?usage: live_check.sh https://<live-link>}

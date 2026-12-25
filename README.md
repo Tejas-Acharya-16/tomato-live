@@ -68,7 +68,7 @@ Location write speed: `java scripts/PingLoad.java http://localhost:8080`
 Contract and hostile-input check (needs `EVAL_ENABLED=true`):
 `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow`
 
-Is the live link healthy? `bash scripts/live_check.sh https://<live-link>` (GitHub runs it every 2 hours)
+Is the live link healthy? `bash scripts/live_check.sh https://<live-link>` (also the workflow `live link` under Actions)
 
 Kill one of the two live servers in the middle of 300 orders: `bash scripts/crash_test.sh https://<live-link> ssh <user>@<address>`
 
