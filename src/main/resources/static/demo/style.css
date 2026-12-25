@@ -46,7 +46,7 @@ button {
 button:hover:enabled { background: #a92012; border-color: #a92012; }
 button:active:enabled { scale: .96; }
 button.quiet { background: transparent; color: var(--ink); border-color: var(--ink); }
-button.quiet:hover:enabled { background: var(--ink); color: #fff; }
+button.quiet:hover:enabled { background: var(--ink); color: #fff; border-color: var(--ink); }
 button:disabled { opacity: .5; cursor: default; }
 
 /* First screen: the promise and the running count on the left, the city on the right, the mechanism below. */
@@ -148,7 +148,7 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 #attacks strong { font-size: 19px; line-height: 1.2; }
 #attacks p { color: var(--ink-soft); overflow-wrap: anywhere; }
 #attacks .over p { color: var(--ink); }
-#attacks button { padding: 12px 0; }
+#attacks button { grid-column: 3; padding: 12px 0; } /* also while the stamp is hidden */
 .running p::after { content: "…"; }
 .stamp { padding: 5px 10px 6px; border: 3px solid #2f7d4f; border-radius: 4px; color: #26693f; font: 800 24px/.9 var(--narrow); rotate: -5deg; }
 .stamp.broke { border-color: var(--tomato); color: var(--tomato); }
@@ -168,7 +168,7 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 .api a:hover { color: var(--yellow-copy); }
 .api pre { overflow-x: auto; padding: 16px 18px; margin-bottom: 14px; background: var(--night); font: 15px/1.5 ui-monospace, Consolas, Menlo, monospace; }
 .api button.quiet { color: #fff; border-color: #fff; }
-.api button.quiet:hover { background: #fff; color: var(--ink); }
+.api button.quiet:hover { background: #fff; color: var(--ink); border-color: #fff; }
 .logins { align-self: end; }
 .logins div { display: flex; justify-content: space-between; gap: 14px; padding: 8px 0; border-bottom: 1px solid #ffffff40; }
 .logins dd { font-weight: 700; user-select: all; }
