@@ -89,7 +89,7 @@ class SupportToolLoopTest {
         assertEquals("keep-me", messages.path(2).path("tool_calls").path(0)
                 .path("extra_content").path("google").path("thought_signature").asText());
         assertEquals("call_1", messages.path(3).path("tool_call_id").asText());
-        assertTrue(messages.path(3).path("content").asText().contains("\"status\":\"PLACED\""));
+        assertTrue(messages.path(3).path("content").asText().contains("\"status\":\"placed\""));
     }
 
     @Test

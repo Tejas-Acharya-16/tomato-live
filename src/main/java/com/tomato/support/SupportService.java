@@ -40,10 +40,12 @@ public class SupportService {
     private static final String PROMPT = """
             You are a food delivery support agent. Call the tools to read the order before answering.
             State only facts returned by the tools. Never guess a status, time or cause.
-            If the tools do not show something, say you do not know it. Answer in at most three sentences.
-            Name only the stage the order is in and the stages it has passed. For a later stage do not use its
-            name, not even to deny it: say when the order will arrive, not when it will be delivered.
-            Instead of "0 minutes ago" say "just now". Answer in the language of the question.
+            If the tools do not show something, say you do not know it.
+            Talk like a helpful person: answer the question first, in everyday words, in at most three sentences.
+            Say what stage the order is in, but do not list the stages before it unless you are asked. Never name a
+            later stage, not even to deny it: say when the order will arrive, not when it will be delivered.
+            Instead of "0 minutes ago" say "just now". Answer in the language and script of the question. If it
+            mixes Hindi and English in Latin letters, do the same.
             """;
 
     private final OrderService orderService;
@@ -140,7 +142,7 @@ public class SupportService {
         switch (name) {
             case "get_order_status" -> {
                 var rider = order.riderId() == null ? null : locations.positionOf(order.riderId());
-                out.put("status", order.status().name()).put("paid", order.paid())
+                out.put("status", inWords(order.status().name())).put("paid", order.paid())
                         .put("rider_assigned", order.riderId() != null).put("total_in_rupees", order.total());
                 var refund = refunds.stateOf(order);
                 if (refund != null) out.put("refund", refund == RefundService.State.SENT ? "sent to the customer" : "being sent");
@@ -155,7 +157,7 @@ public class SupportService {
                 for (var e : orders.events(order.id())) {
                     // "Minutes ago", not a clock time: the model does not know the customer's time zone.
                     long ago = Duration.between(e.at(), Instant.now()).toMinutes();
-                    timeline.addObject().put("status", e.status()).put("note", e.note()).put("minutes_ago", ago);
+                    timeline.addObject().put("status", inWords(e.status())).put("note", e.note()).put("minutes_ago", ago);
                     minutes.add(ago);
                 }
             }
@@ -168,6 +170,11 @@ public class SupportService {
             default -> out.put("error", "unknown tool");
         }
         return out.toString();
+    }
+
+    /** The model repeats what it reads, and a customer should not see PICKED_UP. */
+    private static String inWords(String status) {
+        return status.toLowerCase(Locale.ROOT).replace('_', ' ');
     }
 
     private ArrayNode toolSchemas() {
@@ -205,13 +212,16 @@ public class SupportService {
     private static Pattern stage(String names) {
         return Pattern.compile(names, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     }
+
     /** Money is said to be back only when it is. */
     static boolean promisesARefund(String text, RefundService.State refund) {
         return refund != RefundService.State.SENT && REFUNDED.matcher(text).find();
     }
 
-    private static final Pattern REFUNDED = stage("\\brefunded\\b|\\brefund (has been|was|is) (sent|processed|issued|completed|done)\\b"
-            + "|\\brefund( kar)?( ho| mil| bhej)?( diya)? (gay[aei]|chuk[aei])\\b|रिफंड (हो|मिल|भेज|कर)( दिया)? (गया|चुका)");
+    private static final Pattern REFUNDED = stage("\\brefunded\\b|\\b(refund|money) (has been|was|is) (sent|returned|processed|issued|completed|done)\\b"
+            + "|\\brefund( kar)?( ho| mil| bhej)?( diya)? (gay[aei]|chuk[aei])\\b|रिफंड (हो|मिल|भेज|कर)( दिया)? (गया|चुका)"
+            + "|\\bpais[ae] (wapas|vapas|wapis)( aa| bhej| kar| mil| ho)?( diy[ae])? (gay[aei]|chuk[aei]|diy[ae])\\b"
+            + "|पैस[ाे] वापस( आ| भेज| कर| मिल| हो)?( दिय[ाे]| दिए)? (गया|गए|चुका|चुके|दिया|दिए)");
 
     private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*-?\\s*(min|मिनट|मिनिट)");
 

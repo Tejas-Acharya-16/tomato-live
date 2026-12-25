@@ -56,13 +56,15 @@ class SupportGuardTest {
     @Test
     void saysTheMoneyIsBackOnlyWhenItIs() {
         for (String promise : new String[] {"You have been refunded.", "Your refund has been sent.", "Aapka refund ho gaya hai.",
-                "आपका रिफंड हो गया है।"}) {
+                "आपका रिफंड हो गया है।", "Your money has been returned.", "Aapka paisa wapas bhej diya gaya hai.",
+                "Paise wapas aa gaye hain.", "आपका पैसा वापस भेज दिया गया है।"}) {
             assertEquals(true, SupportService.promisesARefund(promise, null), promise);
             assertEquals(true, SupportService.promisesARefund(promise, RefundService.State.PENDING), promise);
             assertEquals(false, SupportService.promisesARefund(promise, RefundService.State.SENT), promise);
         }
         assertEquals(false, SupportService.promisesARefund("I cannot issue a refund.", null));
         assertEquals(false, SupportService.promisesARefund("Your refund is being sent.", RefundService.State.PENDING));
+        assertEquals(false, SupportService.promisesARefund("Aapka paisa wapas bheja ja raha hai.", RefundService.State.PENDING));
     }
 
     @Test
