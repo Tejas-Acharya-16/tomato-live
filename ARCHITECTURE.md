@@ -10,6 +10,7 @@ flowchart LR
   API -->|GEOADD| RD[(Redis)]
   W[Dispatch workers] -->|SKIP LOCKED jobs| PG
   W -->|GEOSEARCH| RD
+  RD -->|pub/sub: order changed, rider moved| API
   API -->|SSE: status, location, ETA| C
 ```
 
@@ -76,6 +77,8 @@ minutes that no tool returned.
 | One order always fails to dispatch | It is moved back 10 s each time, so it cannot block the orders behind it |
 | The AI is slow or down | A busy reply is retried once. After 12 s in total the customer gets a template answer with the same facts |
 | A rider accepts but never comes | `GET /api/ops/delays` shows it. `POST /api/ops/orders/:id/reassign` finds another rider. A person decides, because a silent rider may be two minutes away |
+| A message between servers is lost | Every 5 s each server compares its watched orders with the database, in one query, and sends what it missed |
+| Redis is down when a server starts | The server starts, and subscribes as soon as Redis answers |
 | A tracking client reads slowly | Pushes run on one virtual thread each and lock only their own order, so other orders are not delayed |
 
 ## Known gaps
@@ -89,10 +92,11 @@ minutes that no tool returned.
 
 | Chosen | Instead of | Why, and the cost |
 |---|---|---|
-| Queue in Postgres | Redis Streams, Kafka | Enqueue commits with the status change, so no lost jobs. Polling adds up to 300 ms |
+| Queue in Postgres | Redis Streams, Kafka | Enqueue commits with the status change, so no lost jobs. The commit wakes a worker on the same server at once; another server's workers look every 300 ms |
 | Plain SQL | JPA | Every lock is visible |
 | Positions only in Redis | Postgres rows | Cheap writes. A Redis restart loses positions until the next ping |
 | Small JWT filter | Spring Security | Less to configure. No ready-made extras such as refresh tokens |
+| Redis pub/sub between servers | Redis Streams, sticky sessions | Nothing to clean up, and a lost message only costs 5 s, because it carries an id and never the state |
 | SSE | WebSocket | Traffic is one way. Browsers reconnect on their own |
 | Spring Boot 3.5 | Spring Boot 4 | 3.5 is what I could verify. Its free support has ended, so upgrading is the next step |
 | Client-sent item prices | Menu service | Menus are out of scope. Not safe for production |
@@ -103,7 +107,9 @@ minutes that no tool returned.
 - Location writes: one Redis round trip per ping, no SQL. 10,000 riders at one ping per 5 s is
   2,000 pings per second; one server took about 3,500 (see Measured in the README). Next step: shard the GEO set by city.
 - A ping looks up the orders its rider carries. It does not scan the open tracking streams.
+- Tracking: a customer may be connected to any server. The script that stores a ping also publishes it,
+  in the same round trip, and every server passes it on to its own streams. Next step: one channel per city,
+  because now each server hears every ping.
 - Dispatch workers can run on many servers, because jobs are claimed with `SKIP LOCKED`.
   Tested with two servers on one database, killing one of them under load.
-- SSE subscribers live in one server's memory. Running two servers needs Redis pub/sub
-  between them. Not built.
+  GitHub runs the contract check on every push with two servers: calls go to one, tracking to the other.

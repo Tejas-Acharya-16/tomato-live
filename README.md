@@ -1,5 +1,8 @@
 # Tomato Live
 
+[![ci](https://github.com/Tejas-Acharya-16/tomato-live/actions/workflows/ci.yml/badge.svg)](https://github.com/Tejas-Acharya-16/tomato-live/actions/workflows/ci.yml)
+[![live link](https://github.com/Tejas-Acharya-16/tomato-live/actions/workflows/live.yml/badge.svg)](https://github.com/Tejas-Acharya-16/tomato-live/actions/workflows/live.yml)
+
 Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redis.
 
 **[Live demo](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)** ·
@@ -38,6 +41,8 @@ Location write speed: `java scripts/PingLoad.java http://localhost:8080`
 
 Contract and hostile-input check (needs `EVAL_ENABLED=true`):
 `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow`
+
+Is the live link healthy? `bash scripts/live_check.sh https://<live-link>` (GitHub runs it every 3 hours)
 
 Deploy to a fresh Ubuntu server with HTTPS: `./deploy/setup.sh <domain>`
 
@@ -82,7 +87,7 @@ Errors always look like `{"error":{"code":"...","message":"..."}}`.
 ## Feature status
 
 Checked on 25 Dec 2026 on the live link (one Azure VM, 2 vCPU, 4 GB) and on a local Linux machine.
-Every push also runs the tests and `contract_check.py` on GitHub.
+Every push also runs the tests and `contract_check.py` on GitHub, with two servers: calls go to one, tracking to the other.
 
 | Item | How it was checked |
 |---|---|
@@ -90,7 +95,7 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | M2 state machine, idempotent create | `contract_check.py`, including 12 parallel creates with one key |
 | M3 rider locations, offline after 60 s | `contract_check.py --slow` |
 | M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `QueueTest`, `contract_check.py --slow`, simulator |
-| M5 SSE tracking with a falling ETA | `contract_check.py` |
+| M5 SSE tracking with a falling ETA | `contract_check.py`, also with the customer on another server (`--track-from`) |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini, including a Hinglish question and two trick questions |
 | Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
@@ -133,6 +138,8 @@ minutes, so the difference lies between the offer and the rider's answer, not in
 | A strict SSE client failed on the keep-alive line | It was sent as data that is not JSON | It is an SSE comment, which clients skip |
 | The AI said "I cannot confirm it was delivered" for an order still in the kitchen | True, but a customer in a hurry reads "was delivered" | An answer that names a stage the order has not reached is replaced by the plain facts, and the prompt says so too |
 | "Why is it taking so long?" sometimes got the template although the AI was up | The model read the three tools one at a time and had no turn left to answer | One more turn; `theModelMayReadEveryToolOneAtATime` fails without it |
+| With two servers, a customer on one missed every change made on the other | Streams live in one server's memory | Changes and pings go through Redis pub/sub; a lost message is made up for within 5 s |
+| With that, a server no longer started while Redis was down | Subscribing was part of starting | It subscribes when Redis answers |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
 ## AI usage log
