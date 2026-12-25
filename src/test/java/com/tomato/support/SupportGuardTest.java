@@ -29,6 +29,11 @@ class SupportGuardTest {
         assertEquals(false, SupportService.contradicts("I can share more once it has been picked up.", preparing));
         assertEquals(true, SupportService.contradicts("When I checked, it was delivered.", preparing));
         assertEquals(false, SupportService.contradicts("Your food is on its way.", order(OrderStatus.PICKED_UP)));
+        // Two honest answers from the live log that used to be thrown away, and a lie dressed like them.
+        assertEquals(false, SupportService.contradicts("I cannot confirm your order was delivered, as it is PLACED.", preparing));
+        assertEquals(false, SupportService.contradicts(
+                "I cannot confirm your order has been delivered as it is still on the way.", order(OrderStatus.PICKED_UP)));
+        assertEquals(true, SupportService.contradicts("I cannot say why but it was delivered.", preparing));
     }
 
     @Test

@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ class SupportToolLoopTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<JsonNode> received = new CopyOnWriteArrayList<>();
     private static volatile int httpStatus;
+    private static final AtomicInteger busyReplies = new AtomicInteger();
     private static volatile String finalText;
     private static HttpServer model;
 
@@ -52,7 +54,8 @@ class SupportToolLoopTest {
                      "function":{"name":"get_order_status","arguments":"{}"},
                      "extra_content":{"google":{"thought_signature":"keep-me"}}}]}""";
             byte[] body = ("{\"choices\":[{\"message\":" + message + "}]}").getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(httpStatus, body.length);
+            boolean busy = busyReplies.getAndUpdate(n -> Math.max(0, n - 1)) > 0;
+            exchange.sendResponseHeaders(busy ? 503 : httpStatus, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -69,6 +72,7 @@ class SupportToolLoopTest {
     void reset() {
         received.clear();
         httpStatus = 200;
+        busyReplies.set(0);
     }
 
     @Test
@@ -97,6 +101,15 @@ class SupportToolLoopTest {
     @Test
     void theCustomerStillGetsAnAnswerWhenTheModelIsDown() {
         httpStatus = 429;
+        assertEquals("template", askAboutANewOrder().source());
+    }
+
+    @Test
+    void aBusyModelIsAskedOnceMore() {
+        finalText = "Your order is placed.";
+        busyReplies.set(1);
+        assertEquals("llm", askAboutANewOrder().source());
+        busyReplies.set(2);
         assertEquals("template", askAboutANewOrder().source());
     }
 

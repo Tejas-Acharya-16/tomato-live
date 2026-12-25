@@ -16,6 +16,13 @@ import org.springframework.stereotype.Component;
 /** Minimal client for any OpenAI-compatible chat API (Gemini, Groq, OpenAI). */
 @Component
 public class LlmClient {
+    /** The provider is overloaded for a moment. Worth one more try. */
+    public static class Busy extends IOException {
+        Busy() {
+            super("LLM is busy (HTTP 503)");
+        }
+    }
+
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final ObjectMapper json;
     private final String apiKey;
@@ -47,6 +54,7 @@ public class LlmClient {
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
                 .build();
         HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() == 503) throw new Busy();
         if (response.statusCode() != 200) throw new IOException("LLM returned HTTP " + response.statusCode());
         JsonNode message = json.readTree(response.body()).path("choices").path(0).path("message");
         if (message.isMissingNode()) throw new IOException("LLM returned no message");

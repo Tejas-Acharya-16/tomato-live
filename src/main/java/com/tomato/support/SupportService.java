@@ -39,7 +39,7 @@ public class SupportService {
             You are a food delivery support agent. Call the tools to read the order before answering.
             State only facts returned by the tools. Never guess a status, time or cause.
             If the tools do not show something, say you do not know it. Answer in at most three sentences.
-            Instead of "0 minutes ago" say "just now".
+            Instead of "0 minutes ago" say "just now". Answer in the language of the question.
             """;
 
     private final OrderService orderService;
@@ -93,9 +93,7 @@ public class SupportService {
 
         Instant deadline = Instant.now().plus(PATIENCE);
         for (int round = 0; round < 3; round++) {
-            Duration left = Duration.between(Instant.now(), deadline);
-            if (!left.isPositive()) throw new IOException("the model took too long");
-            JsonNode reply = llm.chat(messages, toolSchemas(), left);
+            JsonNode reply = chat(messages, deadline);
             JsonNode calls = reply.path("tool_calls");
             if (calls.isEmpty()) return reply.path("content").asText("");
             messages.add(reply); // echoed unchanged; some models attach signatures that must come back
@@ -108,6 +106,21 @@ public class SupportService {
             }
         }
         return "";
+    }
+
+    private JsonNode chat(ArrayNode messages, Instant deadline) throws IOException, InterruptedException {
+        try {
+            return llm.chat(messages, toolSchemas(), timeLeft(deadline));
+        } catch (LlmClient.Busy e) {
+            Thread.sleep(500);
+            return llm.chat(messages, toolSchemas(), timeLeft(deadline));
+        }
+    }
+
+    private static Duration timeLeft(Instant deadline) throws IOException {
+        Duration left = Duration.between(Instant.now(), deadline);
+        if (!left.isPositive()) throw new IOException("the model took too long");
+        return left;
     }
 
     /** Every number of minutes a tool hands to the model is also remembered in {@code minutes}. */
@@ -179,8 +192,9 @@ public class SupportService {
         return true;
     }
 
-    // "Once it is picked up, ..." talks about the future, so that part of a sentence claims nothing.
-    private static final Pattern CONDITION = Pattern.compile("\\b(once|when|until|if|as soon as)\\b[^.,;!?]*");
+    // "Once it is picked up, ..." and "I cannot confirm it was delivered" claim nothing, up to the next comma or "but".
+    private static final Pattern CONDITION = Pattern.compile(
+            "\\b(once|when|until|if|as soon as|(cannot|can't|can not|unable to) (confirm|say|tell you))\\b((?!\\bbut\\b)[^.,;!?])*");
 
     /** True for "has been X", "was X", "is X"; not for "will be X", "has not been X" or "once it is X". */
     private static boolean claims(String text, String stage) {
