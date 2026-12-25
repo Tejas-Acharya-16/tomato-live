@@ -337,6 +337,53 @@ def dispatch_checks():
     check("M2", "assigned rider delivers", s == 200, (s, b))
 
 
+def race_checks():
+    """Two people act on one order at the same moment. One of them wins, and the order ends in the winner's state."""
+    group = actors(riders=2)
+    customer, restaurant, near = group["customers"][0], group["restaurants"][0], group["near"]
+    pool = ThreadPoolExecutor(8)
+
+    def together(*calls):
+        return [f.result()[0] for f in [pool.submit(*c) for c in calls]]
+
+    def state(order):
+        return call("GET", f"/api/orders/{order['id']}", token=customer["token"])[1]["status"]
+
+    def offered():
+        for rider in group["riders"]:
+            ping(rider, near["lat"], near["lng"])
+        order = ready_order(group)
+        deadline = time.time() + 8
+        while time.time() < deadline:
+            for rider in group["riders"]:
+                for offer in offers(rider):
+                    if offer["order_id"] == order["id"]:
+                        return order, rider, offer
+            time.sleep(0.1)
+        raise RuntimeError("no offer within 8 s: a rider's place was lost")
+
+    outcomes = set()
+    for _ in range(8):
+        order = place(customer, restaurant)[1]
+        pay(order)
+        outcomes.add((*together((status, order, restaurant, "ACCEPTED"), (status, order, customer, "CANCELLED")), state(order)))
+    check("M2", "restaurant accepts while the customer cancels: one of them wins",
+          outcomes <= {(200, 403, "ACCEPTED"), (409, 200, "CANCELLED")}, outcomes)
+
+    outcomes = set()
+    for _ in range(6):  # more orders than the two riders could carry at once, so a lost place would show
+        order, rider, offer = offered()
+        outcomes.add((*together((accept, rider, offer), (status, order, restaurant, "CANCELLED")), state(order)))
+    check("M4", "rider accepts while the restaurant cancels: the order is cancelled and the rider is free again",
+          outcomes <= {(200, 200, "CANCELLED"), (409, 200, "CANCELLED")}, outcomes)
+
+    order, rider, offer = offered()
+    accept(rider, offer)
+    status(order, rider, "PICKED_UP")
+    answers = sorted(together(*[(status, order, rider, "DELIVERED")] * 5))
+    check("M2", "five DELIVERED at once count once", answers == [200, 409, 409, 409, 409], answers)
+
+
 def nearest_checks():
     """A test knows only `near`, so that is where the food must be. The far rider pings first and is north, east, ..."""
     s, b = call("POST", "/api/eval/actors", {"riders": 1, "restaurants": 1, "customers": 1})
@@ -541,7 +588,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.base = args.base.rstrip("/")
     args.secret = os.environ.get("WEBHOOK_SECRET") or sys.exit("set WEBHOOK_SECRET to the server's value")
-    groups = [auth_checks, order_checks, webhook_checks, dispatch_checks, nearest_checks, batching_checks, tracking_checks, eta_checks,
+    groups = [auth_checks, order_checks, webhook_checks, dispatch_checks, race_checks, nearest_checks, batching_checks, tracking_checks, eta_checks,
               support_checks, surge_checks]
     if args.slow:
         groups.append(slow_checks)
