@@ -3,10 +3,14 @@
 Order dispatch and live tracking backend. Java 21, Spring Boot, PostgreSQL, Redis.
 API docs at `/docs`. Design notes in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-**Live demo:** open https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com and press "Run a live order". It drives one order through the public
-API: a forged and a replayed payment, the nearest rider's offer, live tracking over SSE, and support.
-Tick "First rider ignores the offer" to watch the 30 s timeout and the refused late accept.
-It exists only with `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and
+**Live demo:** https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com
+
+- **Start the dinner rush:** 30 orders and 12 riders in under a minute. At the end the page reads every
+  order back from the server and checks that exactly one rider had it.
+- **Follow one order:** every call written out, with a forged and a replayed payment, the nearest rider's
+  offer, live tracking over SSE, and support. Tick the box to watch an ignored offer time out after 30 s.
+
+The page plays the people; the server makes every decision through its public API. It exists only with `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and
 stand in for the payment provider; that stand-in pays only orders of accounts the demo created.
 
 ## Run
@@ -20,6 +24,8 @@ curl localhost:8080/health
 Tests (need Postgres and Redis): `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify`
 
 Load simulator (100 moving riders, 300 orders): `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080`
+
+Location write speed: `java scripts/PingLoad.java http://localhost:8080`
 
 Contract and hostile-input check (needs `EVAL_ENABLED=true`):
 `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow`
@@ -44,7 +50,8 @@ On the live link the password is `tomato-demo-2026` (test accounts only).
 | `POST /api/support/ask` | `{"question","order_id"}` (`order_id` defaults to the latest order) |
 
 camelCase spellings (`restaurantId`, `orderId`) and `latitude`/`longitude` are accepted as well.
-Ops (admin token): `GET /api/ops/delays` (why open orders are late), `GET /api/ops/surge`.
+Ops (admin token): `GET /api/ops/delays` (why open orders are late), `GET /api/ops/surge`,
+`POST /api/ops/orders/:id/reassign` (the rider never came).
 
 Live tracking: `GET /api/orders/:id/track` (SSE). Events `status` and `location`, each with
 `order_id, status, rider_id, rider_location, eta_seconds`. Browsers may pass `?token=`.
@@ -61,12 +68,12 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | M1 auth, roles, validation, one error format | `contract_check.py` |
 | M2 state machine, idempotent create | `contract_check.py`, including 12 parallel creates with one key |
 | M3 rider locations, offline after 60 s | `contract_check.py --slow` |
-| M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `contract_check.py --slow`, simulator |
+| M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `QueueTest`, `contract_check.py --slow`, simulator |
 | M5 SSE tracking with a falling ETA | `contract_check.py` |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link: 6 of 6 answered by Gemini, including a Hinglish question and two trick questions |
 | Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; `BatchingTest` |
-| Demo page | Full run and the ignored-offer run in headless Chrome, desktop and phone width; full run on the live link |
+| Demo page | Dinner rush, single order and ignored offer in headless Chrome, desktop and phone width |
 
 ## Measured
 
@@ -89,6 +96,12 @@ Azure Cloud Shell, where the script ran, and the server.
 | Tracking someone else's order gave an empty 500 | A JSON error could not be written to an event-stream request | Error replies set their content type |
 | A finished order's stream stayed open | Nothing closed it | Sends the state, then completes |
 | With more orders than riders, a newer order could overtake an older one | Every waiting job retried on its own timer | A freed rider is offered the longest-waiting nearby order in the same transaction |
+| That order was still skipped now and then; GitHub's slower machine showed it | `SKIP LOCKED`: another worker was retrying it at that moment | The worker waits for the lock and looks again |
+| Dispatch ran inside the request that marked an order delivered | It was the easiest place to reuse the freed rider | The request only queues the freed rider; a worker does the rest |
+| One order that always failed could stop all dispatch | The queue is oldest first, so it was picked again at once, forever | A failed order moves back 10 s |
+| With Redis stopped, reading an order failed, and requests could hang for 60 s | Rider position was treated as required; default timeouts | Orders are shown without a position; 2 s and 5 s timeouts, then 503 |
+| A restart took 32 s while anybody was tracking an order | Shutdown waited for streams that never end | Streams are closed first; now under 1 s |
+| Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
 ## AI usage log
 
@@ -99,3 +112,4 @@ Azure Cloud Shell, where the script ran, and the server.
 | 25 Dec | Claude | Built the demo page, its helper endpoints and the Azure deploy script | (fill in) |
 | 25 Dec | Claude | Wrote the batching and AI conversation tests, relaxed an over-strict check on AI answers, isolated the tests | (fill in) |
 | 25 Dec | Claude | Found that Gemini refuses calls from the Hong Kong region, moved the deployment to India, re-ran all checks | (fill in) |
+| 25 Dec | Claude | Reviewed the code against the brief again, stopped servers and databases under load, fixed what broke, rebuilt the demo page | (fill in) |
