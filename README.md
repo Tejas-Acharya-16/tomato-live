@@ -92,7 +92,7 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `QueueTest`, `contract_check.py --slow`, simulator |
 | M5 SSE tracking with a falling ETA | `contract_check.py` |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
-| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link: 6 of 6 answered by Gemini, including a Hinglish question and two trick questions |
+| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini, including a Hinglish question and two trick questions |
 | Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
 | Demo page | Dinner rush, single order and ignored offer in headless Chrome, desktop and phone width |
 

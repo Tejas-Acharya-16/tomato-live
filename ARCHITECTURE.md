@@ -80,8 +80,8 @@ minutes that no tool returned.
 
 ## Known gaps
 
-- The check on AI answers reads English. In other languages only the minutes are checked, so clients
-  should show the `status` field, which always comes from the database.
+- The check on AI answers reads English. A Hindi answer passes unchecked, so clients should show the
+  `status` field next to it, which always comes from the database.
 - A paid order that is cancelled shows `refund_due: true`. Nothing sends the money back.
 - The webhook accepts signatures up to 300 s old; repeats inside that window are stopped by the event id.
 
