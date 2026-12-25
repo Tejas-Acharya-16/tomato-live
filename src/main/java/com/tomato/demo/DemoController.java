@@ -27,6 +27,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -41,7 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class DemoController {
     public record Actor(UUID id, String token, String name, Point at) {}
 
-    public record Session(String area, Actor restaurant, Actor customer, List<Actor> riders) {}
+    public record Session(String area, List<Actor> restaurants, Actor customer, List<Actor> riders) {}
 
     private record Spot(String name, Point at) {}
 
@@ -58,13 +59,27 @@ public class DemoController {
             new Spot("Salt Lake, Kolkata", new Point(22.5800, 88.4150)),
             new Spot("Vijayanagar, Mysuru", new Point(12.3375, 76.6100)),
             new Spot("Yelahanka, Bengaluru", new Point(13.1007, 77.5963)));
-    // Distances from the centre of the area, in degrees.
-    private static final Spot RESTAURANT = new Spot("Spice Route Kitchen", new Point(0.0, 0.0));
+    // Distances from the centre of the area, in degrees (0.001 is about 110 m).
     private static final Spot CUSTOMER = new Spot("Demo customer", new Point(-0.0113, -0.0026));
+    private static final List<Spot> RESTAURANTS = List.of(
+            new Spot("Spice Route Kitchen", new Point(0.0, 0.0)),
+            new Spot("Udupi Corner", new Point(0.0072, 0.0078)),
+            new Spot("Biryani Junction", new Point(-0.0064, 0.0096)),
+            new Spot("Chaat Street", new Point(0.0031, -0.0104)));
     private static final List<Spot> RIDERS = List.of(
             new Spot("Ravi", new Point(0.0022, 0.0012)),
             new Spot("Imran", new Point(-0.0031, 0.0054)),
-            new Spot("Divya", new Point(0.0069, -0.0041)));
+            new Spot("Divya", new Point(0.0069, -0.0041)),
+            new Spot("Sanjay", new Point(0.0098, 0.0034)),
+            new Spot("Meera", new Point(0.0046, 0.0121)),
+            new Spot("Arjun", new Point(-0.0087, 0.0049)),
+            new Spot("Farah", new Point(-0.0051, 0.0138)),
+            new Spot("Kiran", new Point(-0.0036, -0.0063)),
+            new Spot("Joseph", new Point(0.0008, -0.0142)),
+            new Spot("Lakshmi", new Point(0.0091, -0.0118)),
+            new Spot("Vikram", new Point(-0.0094, -0.0095)),
+            new Spot("Nisha", new Point(0.0024, 0.0067)));
+
     private static final int REMEMBERED = 500;
 
     private final AtomicInteger sessions = new AtomicInteger();
@@ -94,14 +109,16 @@ public class DemoController {
         this.secret = secret;
     }
 
+    /** Fresh accounts for one visitor: a single restaurant with three riders, or four with twelve for the rush. */
     @PostMapping("/session")
-    Session session() {
+    Session session(@RequestParam(defaultValue = "false") boolean rush) {
         Spot area = AREAS.get(Math.floorMod(sessions.getAndIncrement(), AREAS.size()));
-        Actor restaurant = actor(area, Role.RESTAURANT, RESTAURANT, 0);
         Actor customer = actor(area, Role.CUSTOMER, CUSTOMER, 0);
         demoCustomers.add(customer.id());
-        return new Session(area.name(), restaurant, customer,
-                RIDERS.stream().map(r -> actor(area, Role.RIDER, r, 2)).toList());
+        return new Session(area.name(),
+                RESTAURANTS.stream().limit(rush ? 4 : 1).map(r -> actor(area, Role.RESTAURANT, r, 0)).toList(),
+                customer,
+                RIDERS.stream().limit(rush ? 12 : 3).map(r -> actor(area, Role.RIDER, r, 2)).toList());
     }
 
     /** Sends one signed payment event through the real webhook, then sends the same event again. */

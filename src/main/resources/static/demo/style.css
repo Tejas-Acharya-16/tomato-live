@@ -1,0 +1,127 @@
+/* The colours are the three copies of a kitchen order ticket, on a steel rail:
+   white while the food is made, yellow while a rider fetches it, pink while it is on its way. */
+@font-face {
+  font-family: "Sofia Sans"; src: url("sofia-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 1 1000; font-display: swap;
+}
+@font-face {
+  font-family: "Sofia Sans Extra Condensed"; src: url("sofia-sans-extra-condensed-latin-wght-normal.woff2") format("woff2");
+  font-weight: 1 1000; font-display: swap;
+}
+:root {
+  --ink: #1c2452;
+  --ink-soft: #565d80;
+  --steel: #d5dade;
+  --steel-dark: #8d979f;
+  --white-copy: #ffffff;
+  --yellow-copy: #ffdf6b;
+  --pink-copy: #ffb3c4;
+  --tomato: #c92a18;
+  --narrow: "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { font: 17px/1.5 "Sofia Sans", system-ui, sans-serif; color: var(--ink); background: var(--steel); }
+a { color: inherit; text-underline-offset: 3px; }
+:focus-visible { outline: 3px solid var(--tomato); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 20px; padding: 14px 28px; background: #fff; }
+.name { font: 800 32px/1 var(--narrow); color: var(--tomato); }
+.what { color: var(--ink-soft); }
+nav { margin-left: auto; display: flex; gap: 20px; }
+
+main { display: grid; grid-template-columns: minmax(340px, 430px) 1fr; min-height: calc(100vh - 62px); }
+.counter { padding: 30px 28px 40px; background: #eef1f3; }
+h1 { font: 800 50px/.98 var(--narrow); text-wrap: balance; margin-bottom: 14px; }
+.counter > p { max-width: 46ch; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 20px 0 12px; }
+button {
+  font: 700 17px/1 "Sofia Sans", system-ui, sans-serif; padding: 15px 14px; border: 2px solid var(--tomato);
+  border-radius: 4px; background: var(--tomato); color: #fff; cursor: pointer;
+}
+button:hover:enabled { background: #a92012; border-color: #a92012; }
+button.quiet { background: transparent; color: var(--ink); border-color: var(--ink); }
+button.quiet:hover:enabled { background: var(--ink); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+.option { display: flex; gap: 8px; align-items: baseline; font-size: 15px; color: var(--ink-soft); }
+#problem { margin-top: 18px; padding: 10px 14px; background: #fff; border-left: 5px solid var(--tomato); }
+
+/* The result is printed like a restaurant bill. */
+#bill { margin-top: 26px; padding: 18px 20px 26px; background: #fff; }
+#bill div { display: flex; align-items: baseline; gap: 8px; padding: 5px 0; }
+#bill dt { flex: 0 1 auto; }
+#bill dt::after { content: none; }
+#bill .dots { flex: 1; border-bottom: 2px dotted var(--steel-dark); transform: translateY(-4px); }
+#bill dd { font: 700 26px/1 var(--narrow); font-variant-numeric: tabular-nums; }
+#bill .key dd { color: var(--tomato); font-size: 34px; }
+#bill p { margin-top: 12px; padding-top: 12px; border-top: 2px solid var(--ink); font-size: 16px; }
+#bill, .ticket { /* torn-off lower edge */
+  --tooth: 7px;
+  mask: conic-gradient(from -45deg at bottom, #0000, #000 1deg 89deg, #0000 90deg) 50% 100% / calc(2 * var(--tooth)) 51% repeat-x,
+        linear-gradient(#000 0 0) top / 100% calc(100% - var(--tooth)) no-repeat;
+}
+
+#steps { list-style: none; padding: 0; margin-top: 24px; }
+#steps > li { padding: 0 0 16px 16px; border-left: 4px solid var(--steel-dark); }
+#steps > li.doing { border-color: var(--yellow-copy); }
+#steps > li.failed { border-color: var(--tomato); }
+#steps h2 { font: 700 23px/1.1 var(--narrow); margin-bottom: 3px; }
+#steps ul { list-style: none; padding: 0; font-size: 15.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+.pass { display: flex; flex-direction: column; min-width: 0; }
+.rail { position: relative; z-index: 500; height: 138px; padding: 0 16px; background: linear-gradient(var(--steel-dark) 12px, #0000 12px); }
+#tickets { display: flex; gap: 10px; list-style: none; padding: 4px 0 10px; overflow-x: auto; height: 100%; scrollbar-width: none; }
+#railHint { position: absolute; inset: 58px 0 auto; text-align: center; color: var(--ink-soft); }
+#tickets:not(:empty) + #railHint { display: none; }
+.ticket {
+  flex: 0 0 124px; min-width: 0; height: 120px; padding: 12px 11px 16px; background: var(--white-copy);
+  font-size: 14px; line-height: 1.25; transition: background-color .3s, opacity .5s;
+}
+.ticket b { display: block; font: 800 34px/.9 var(--narrow); }
+.ticket .from { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticket .now { display: block; font-weight: 700; margin-top: 3px; }
+.ticket.fetching { background: var(--yellow-copy); }
+.ticket.coming { background: var(--pink-copy); }
+.ticket.gone { opacity: 0; }
+
+#map { flex: 1; min-height: 440px; background: #e9ecee; font: inherit; }
+#map .leaflet-control-attribution { font: 12px/1.4 "Sofia Sans", system-ui, sans-serif; }
+#map .leaflet-tile-pane { filter: grayscale(1) contrast(.85) brightness(1.08); }
+.pin { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 700 14px/1 "Sofia Sans", system-ui, sans-serif; color: var(--ink); }
+.pin.kitchen { padding: 6px 9px; background: var(--ink); color: #fff; }
+.pin.door { width: 13px; height: 13px; border: 3px solid #fff; border-radius: 50%; background: var(--tomato); box-shadow: 0 0 0 1px var(--ink); }
+.pin.rider { padding: 5px 9px; border: 2px solid var(--ink); border-radius: 20px; background: #fff; transition: background-color .3s; }
+.pin.fetching { background: var(--yellow-copy); }
+.pin.coming { background: var(--pink-copy); }
+@media (prefers-reduced-motion: no-preference) {
+  .glide { transition: transform .8s linear; }
+  .leaflet-zoom-anim .glide { transition: none; }
+}
+
+#follow { padding: 16px 20px 20px; background: #fff; }
+.live { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin-bottom: 10px; }
+.live strong { font: 800 30px/1 var(--narrow); }
+#updates { margin-left: auto; color: var(--ink-soft); font-size: 15px; }
+#ask { display: flex; flex-wrap: wrap; gap: 8px; }
+#ask label { flex: 1 0 100%; font-size: 15px; color: var(--ink-soft); }
+#ask input { flex: 1; min-width: 0; font: inherit; padding: 11px 13px; border: 2px solid var(--steel-dark); border-radius: 4px; color: inherit; }
+#answer { margin-top: 12px; max-width: 75ch; }
+#answer small { display: block; margin-top: 4px; font-size: 14.5px; color: var(--ink-soft); }
+
+@media (max-width: 860px) {
+  header { padding: 12px 18px; }
+  .what { display: none; }
+  main { display: flex; flex-direction: column; }
+  .counter, .pass { display: contents; }
+  .counter > *, #follow { margin-left: 18px; margin-right: 18px; }
+  h1 { font-size: 42px; margin-top: 20px; }
+  .rail { order: 1; margin-top: 18px; }
+  #map { order: 2; flex: none; height: 48vh; min-height: 320px; }
+  #follow { order: 3; margin: 0; }
+  #bill, #steps { order: 4; }
+  #bill { margin-bottom: 24px; }
+  button { flex: 1 1 auto; }
+  .pin { font-size: 13px; }
+  .pin.rider { padding: 6px; }
+  .pin.kitchen { padding: 4px 6px; font-size: 12px; }
+}
