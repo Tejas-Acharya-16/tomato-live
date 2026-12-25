@@ -13,6 +13,7 @@ export async function rush() {
   const { restaurants, customer, riders } = session;
   const orders = new Map();
   const failures = [];
+  let shared = 0;
   const endBy = Date.now() + LIMIT_MS;
   const open = () => Date.now() < endBy && (orders.size < ORDERS || [...orders.values()].some(o => !o.delivered));
 
@@ -29,6 +30,7 @@ export async function rush() {
       ['Orders placed', `${all.length} of ${ORDERS}`],
       ['Riders found', `${waits.length} of ${ORDERS}`],
       ['Delivered', `${all.filter(o => o.delivered).length} of ${ORDERS}`],
+      ['Trips with two orders at once', String(shared)],
       ['Food ready to rider accepted', waits.length ? `${median(waits).toFixed(1)} s` : ''],
       ['Orders given to two riders', String(twice), 'key']
     ];
@@ -92,6 +94,7 @@ export async function rush() {
       rider.pin.show('fetching');
       await drive(rider, restaurant.at, Math.max(1.6, metres(rider.at, restaurant.at) / 330));
       const load = rider.orders.filter(o => o.restaurant === restaurant);
+      if (load.length > 1) shared++;
       for (const order of load) {
         must(await setStatus(order, rider, 'PICKED_UP'), 200);
         order.paper.show('coming', `${rider.name} is on the way`);

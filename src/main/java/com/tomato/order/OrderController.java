@@ -1,11 +1,15 @@
 package com.tomato.order;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonRawValue;
 import com.tomato.auth.AuthUser;
 import com.tomato.common.Point;
 import com.tomato.rider.LocationStore;
 import com.tomato.tracking.Eta;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
@@ -24,11 +28,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@Tag(name = "Orders")
 @RequestMapping("/api/orders")
 public class OrderController {
-    public record StatusChange(@NotNull OrderStatus status) {}
+    public record StatusChange(@Schema(example = "ACCEPTED") @JsonAlias({"new_status", "newStatus", "state"})
+                               @NotNull OrderStatus status) {}
 
-    public record View(UUID id, OrderStatus status, BigDecimal total, boolean paid, UUID restaurantId,
+    public record View(UUID id, OrderStatus status, BigDecimal total, boolean paid,
+                       @Schema(description = "Paid, but cancelled") boolean refundDue, UUID restaurantId,
                        UUID customerId, UUID riderId, @JsonRawValue String items, Point drop, Instant createdAt,
                        Point riderLocation, Long etaSeconds, List<OrderRepository.Event> timeline) {}
 
@@ -42,6 +49,8 @@ public class OrderController {
         this.locations = locations;
     }
 
+    @Operation(summary = "Place an order (customer)", description = "201 for a new order. Repeating the request with the"
+            + " same Idempotency-Key returns the same order with 200; the same key with another body is 422.")
     @PostMapping
     ResponseEntity<View> create(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                                 @Parameter(required = true, description = "1-200 characters; reuse it when retrying")
@@ -51,12 +60,17 @@ public class OrderController {
         return ResponseEntity.status(created.fresh() ? HttpStatus.CREATED : HttpStatus.OK).body(view(created.order()));
     }
 
+    @Operation(summary = "Move an order to its next status", description = """
+            PLACED > ACCEPTED > READY (restaurant) > PICKED_UP > DELIVERED (assigned rider). ACCEPTED needs a
+            successful payment first. CANCELLED: the customer while PLACED, the restaurant until pickup.
+            An admin may do any legal step. An illegal step is 409.""")
     @PostMapping("/{id}/status")
     View changeStatus(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                       @PathVariable UUID id, @Valid @RequestBody StatusChange body) {
         return view(service.changeStatus(user, id, body.status()));
     }
 
+    @Operation(summary = "Read an order", description = "For its customer, restaurant and assigned rider, and for admins.")
     @GetMapping("/{id}")
     View get(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user, @PathVariable UUID id) {
         return view(service.visibleTo(user, id));
@@ -64,7 +78,8 @@ public class OrderController {
 
     public View view(Order o) {
         Point rider = o.riderId() == null || o.status().isFinal() ? null : locations.positionOf(o.riderId());
-        return new View(o.id(), o.status(), o.total(), o.paid(), o.restaurantId(), o.customerId(), o.riderId(),
+        return new View(o.id(), o.status(), o.total(), o.paid(),
+                o.paid() && o.status() == OrderStatus.CANCELLED, o.restaurantId(), o.customerId(), o.riderId(),
                 o.itemsJson(), o.drop(), o.createdAt(), rider, Eta.seconds(o, rider), orders.events(o.id()));
     }
 }

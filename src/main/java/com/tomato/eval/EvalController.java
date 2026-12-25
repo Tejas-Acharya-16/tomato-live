@@ -4,6 +4,8 @@ import com.tomato.auth.JwtService;
 import com.tomato.auth.Role;
 import com.tomato.auth.UserService;
 import com.tomato.common.Point;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** Test hook from the problem statement. Exists only when EVAL_ENABLED=true. */
 @RestController
+@Tag(name = "Test hooks")
 @ConditionalOnProperty(name = "app.eval-enabled", havingValue = "true")
 public class EvalController {
     public record Request(@Min(0) @Max(500) int riders, @Min(0) @Max(500) int restaurants,
@@ -39,6 +42,8 @@ public class EvalController {
         this.jwt = jwt;
     }
 
+    @Operation(summary = "Create test accounts", description = "Restaurants stand exactly at `near`, customers within"
+            + " 600 m. Riders are offline until their first location ping.")
     @PostMapping("/api/eval/actors")
     Response actors(@Valid @RequestBody Request body) {
         int capacity = body.riderCapacity() == null ? 2 : body.riderCapacity();
@@ -48,15 +53,17 @@ public class EvalController {
             UUID id = users.create(Role.RIDER, "eval-rider-" + i, null, null, null, capacity);
             riders.add(new RiderActor(id, jwt.issue(id, Role.RIDER), capacity));
         }
-        return new Response(riders, make(Role.RESTAURANT, body.restaurants(), body.near()),
-                make(Role.CUSTOMER, body.customers(), body.near()));
+        return new Response(riders, make(Role.RESTAURANT, body.restaurants(), body.near(), 0),
+                make(Role.CUSTOMER, body.customers(), body.near(), 0.005));
     }
 
-    private List<Actor> make(Role role, int count, Point near) {
+    /** Restaurants stand exactly at {@code near}: it is the only place a test knows, so "nearest" must mean nearest to it. */
+    private List<Actor> make(Role role, int count, Point near, double spread) {
         List<Actor> actors = new ArrayList<>();
         for (int i = 0; i < count; i++) {
             var random = ThreadLocalRandom.current();
-            Point at = new Point(near.lat() + random.nextDouble(-0.01, 0.01), near.lng() + random.nextDouble(-0.01, 0.01));
+            Point at = new Point(near.lat() + (random.nextDouble() - 0.5) * 2 * spread,
+                    near.lng() + (random.nextDouble() - 0.5) * 2 * spread);
             UUID id = users.create(role, "eval-" + role.name().toLowerCase() + "-" + i, null, null, at, 0);
             actors.add(new Actor(id, jwt.issue(id, role)));
         }

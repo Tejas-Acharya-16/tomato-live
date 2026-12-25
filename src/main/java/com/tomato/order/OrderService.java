@@ -7,6 +7,7 @@ import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
@@ -25,17 +26,26 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderService {
     public record Item(@Size(max = 200) String name,
-                       @JsonAlias("quantity") Integer qty,
-                       @JsonAlias({"unit_price", "unitPrice"}) BigDecimal price) {}
+                       @JsonAlias({"quantity", "count"}) @Schema(description = "1 to 100, default 1") Integer qty,
+                       @JsonAlias({"unit_price", "unitPrice"})
+                       @Schema(description = "There is no menu service, so the client sends it. Default 100") BigDecimal price) {}
 
     /** Other common spellings are accepted, so a client that sends camelCase is not rejected. */
-    public record NewOrder(@JsonAlias("restaurantId") UUID restaurantId,
+    @Schema(example = """
+            {"restaurant_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+             "items": [{"name": "Masala dosa", "qty": 2, "price": 90}],
+             "drop": {"lat": 12.9606, "lng": 77.6386}}""")
+    public record NewOrder(@JsonAlias({"restaurantId", "restaurant"}) UUID restaurantId,
                            @Valid @Size(max = 100) List<Item> items,
-                           @JsonAlias({"amount", "total_amount", "totalAmount"}) BigDecimal total,
-                           @JsonAlias({"drop_location", "dropLocation", "delivery_location", "deliveryLocation"})
+                           @JsonAlias({"amount", "total_amount", "totalAmount"})
+                           @Schema(description = "Used only when no item has a price") BigDecimal total,
+                           @JsonAlias({"drop_location", "dropLocation", "delivery_location", "deliveryLocation",
+                                   "dropoff", "drop_off", "dropoff_location", "dropoffLocation"})
+                           @Schema(description = "Default: the customer's own location")
                            @Valid Point drop) {}
 
     private static final BigDecimal MAX_AMOUNT = new BigDecimal("1000000");
+    private static final BigDecimal DEFAULT_PRICE = new BigDecimal("100");
 
     public record Created(Order order, boolean fresh) {}
 
@@ -162,15 +172,16 @@ public class OrderService {
         BigDecimal total = BigDecimal.ZERO;
         if (body.items() != null) {
             for (Item item : body.items()) {
-                if (item == null || item.price() == null) continue;
+                if (item == null) continue;
+                BigDecimal price = item.price() != null ? item.price() : body.total() == null ? DEFAULT_PRICE : BigDecimal.ZERO;
                 int qty = item.qty() == null ? 1 : item.qty();
                 if (qty < 1 || qty > 100) throw invalid("qty must be between 1 and 100");
-                total = total.add(money(item.price(), "items[].price").multiply(BigDecimal.valueOf(qty)));
+                total = total.add(money(price, "items[].price").multiply(BigDecimal.valueOf(qty)));
             }
         }
         if (total.signum() == 0 && body.total() != null) total = money(body.total(), "total");
         if (total.signum() <= 0 || total.compareTo(MAX_AMOUNT) > 0) {
-            throw invalid("Send items[].price or total; the order total must be above 0 and at most 1000000");
+            throw invalid("Send items as [{\"name\",\"qty\",\"price\"}], or a total; the order total must be above 0 and at most 1000000");
         }
         return total.setScale(2, java.math.RoundingMode.HALF_UP);
     }
