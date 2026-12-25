@@ -136,7 +136,7 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | Refunds: once per order, tried again after a failure, also when the money arrives after the cancellation | `RefundTest`, `contract_check.py` |
 | "My orders": own orders only, stable pages, filter by status | `contract_check.py` |
-| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini. With `--late`, 7 of 7, including a trick question in Hinglish, and the true reason for an order that nobody had taken for 2 minutes |
+| M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini. With `--late`, 9 of 9 and then the true reason for an order that nobody had taken for 2 minutes; the nine include a trick question in Hinglish and two about the refund of a cancelled order |
 | Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
 | Demo page | Dinner rush, single order, all nine attacks and switching between them in headless Chrome, desktop and phone width |
 
@@ -203,6 +203,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 25 Dec | Rebuilt the first screen of the demo page and added eight attacks |
 | 25 Dec | Scored the project as a strict judge would, fixed the ETA, checked Hindi answers, added security headers and race checks, measured pings on the live server |
 | 25 Dec | Added refunds through a queue and the order list, with their tests and a ninth attack |
+| 25 Dec | Rewrote the assistant's instructions so that it talks in everyday words, extended its Hindi checks to refunds |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
