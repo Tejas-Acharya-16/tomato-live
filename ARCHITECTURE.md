@@ -27,6 +27,18 @@ flowchart LR
 
 Redis: `riders:geo` (positions) and `riders:seen` (last ping), always written together by one Lua script.
 
+## Who may move an order
+
+PLACED → ACCEPTED → READY → PICKED_UP → DELIVERED, or CANCELLED before pickup. Anything else is a 409.
+
+| Step | Who | Extra condition |
+|---|---|---|
+| ACCEPTED, READY | the order's restaurant | paid before ACCEPTED |
+| PICKED_UP, DELIVERED | the assigned rider | |
+| CANCELLED | the customer while PLACED, the restaurant until pickup, the server after 10 minutes without a rider | |
+
+An admin may do any step the state machine allows. Moving somebody else's order is a 403. Reading it is a 404.
+
 ## No double assignment, no over-capacity
 
 1. Lock order everywhere: order, then offer, then rider.
@@ -68,7 +80,7 @@ minutes that no tool returned.
 
 ## Known gaps
 
-- A paid order that is cancelled is not refunded.
+- A paid order that is cancelled shows `refund_due: true`. Nothing sends the money back.
 - The webhook accepts signatures up to 300 s old; repeats inside that window are stopped by the event id.
 
 ## Trade-offs

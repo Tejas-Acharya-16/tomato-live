@@ -21,6 +21,9 @@ docker compose up -d --build
 curl localhost:8080/health
 ```
 
+One order from payment to doorstep with nothing but curl, every answer printed:
+`WEBHOOK_SECRET=... bash scripts/tour.sh http://localhost:8080`
+
 Tests (need Postgres and Redis): `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify`
 
 Load simulator (100 moving riders, 300 orders): `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080`
@@ -40,11 +43,19 @@ Created at startup when `DEMO_PASSWORD` is set: `customer@demo.tomato`, `restaur
 `rider@demo.tomato`, `admin@demo.tomato`. `POST /api/auth/login` returns the token.
 On the live link the password is `tomato-demo-2026` (test accounts only).
 
+## Bonus features, and how to see each one
+
+| Feature | See it on the live link |
+|---|---|
+| Order batching | Run the dinner rush: the bill at the end counts trips that carried two orders at once. Or give one rider two ready orders with drops under 1.5 km apart |
+| Surge-aware dispatch | `GET /api/ops/surge` (admin token) during a rush: waiting orders against online riders. From 5 waiting orders, drops up to 3 km apart are batched |
+| Rate limiting | Send more than 60 sign-ins in one minute: 429 with `Retry-After` |
+
 ## Request bodies
 
 | Endpoint | Body |
 |---|---|
-| `POST /api/orders` + `Idempotency-Key` | `{"restaurant_id","items":[{"name","qty","price"}],"drop":{"lat","lng"}}` (`drop` defaults to the customer's location) |
+| `POST /api/orders` + `Idempotency-Key` | `{"restaurant_id","items":[{"name","qty","price"}],"drop":{"lat","lng"}}` (`drop` defaults to the customer's location, an item without a price costs 100) |
 | `POST /api/orders/:id/status` | `{"status":"ACCEPTED"}` |
 | `POST /api/riders/:id/location` | `{"lat","lng"}` |
 | `POST /api/support/ask` | `{"question","order_id"}` (`order_id` defaults to the latest order) |
@@ -53,8 +64,12 @@ camelCase spellings (`restaurantId`, `orderId`) and `latitude`/`longitude` are a
 Ops (admin token): `GET /api/ops/delays` (why open orders are late), `GET /api/ops/surge`,
 `POST /api/ops/orders/:id/reassign` (the rider never came).
 
-Live tracking: `GET /api/orders/:id/track` (SSE). Events `status` and `location`, each with
-`order_id, status, rider_id, rider_location, eta_seconds`. Browsers may pass `?token=`.
+Live tracking: `GET /api/orders/:id/track` (SSE). Every `data:` line is JSON with
+`type` (`status` or `location`), `order_id, status, rider_id, rider_location, eta_seconds`.
+Browsers may pass `?token=`.
+
+Any website may call `/api/**` (CORS), because access depends on the token and not on cookies.
+The OpenAPI file is at `/openapi.json`.
 
 Errors always look like `{"error":{"code":"...","message":"..."}}`.
 
@@ -72,7 +87,7 @@ Every push also runs the tests and `contract_check.py` on GitHub.
 | M5 SSE tracking with a falling ETA | `contract_check.py` |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link: 6 of 6 answered by Gemini, including a Hinglish question and two trick questions |
-| Bonus: batching, surge-aware queue, rate limiting | surge and rate limit in `contract_check.py`; `BatchingTest` |
+| Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
 | Demo page | Dinner rush, single order and ignored offer in headless Chrome, desktop and phone width |
 
 ## Measured
@@ -104,6 +119,8 @@ Azure Cloud Shell, where the script ran, and the server.
 | One order that always failed could stop all dispatch | The queue is oldest first, so it was picked again at once, forever | A failed order moves back 10 s |
 | With Redis stopped, reading an order failed, and requests could hang for 60 s | Rider position was treated as required; default timeouts | Orders are shown without a position; 2 s and 5 s timeouts, then 503 |
 | A restart took 32 s while anybody was tracking an order | Shutdown waited for streams that never end | Streams are closed first; now under 1 s |
+| A test restaurant could be 1.5 km from the point the tester asked for | Positions were scattered around `near` | Restaurants stand exactly at `near`, so "the nearest rider" is the one the tester expects |
+| A strict SSE client failed on the keep-alive line | It was sent as data that is not JSON | It is an SSE comment, which clients skip |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
 ## AI usage log
@@ -116,3 +133,4 @@ Azure Cloud Shell, where the script ran, and the server.
 | 25 Dec | Claude | Wrote the batching and AI conversation tests, relaxed an over-strict check on AI answers, isolated the tests | (fill in) |
 | 25 Dec | Claude | Found that Gemini refuses calls from the Hong Kong region, moved the deployment to India, re-ran all checks | (fill in) |
 | 25 Dec | Claude | Reviewed the code against the brief again, stopped servers and databases under load, fixed what broke, rebuilt the demo page | (fill in) |
+| 25 Dec | Claude | Read the brief as an outside tester would, documented every endpoint in `/docs`, fixed the test hooks and the SSE format, wrote the curl tour | (fill in) |
