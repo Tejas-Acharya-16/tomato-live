@@ -73,7 +73,7 @@ public class SupportService {
                 if (!called.isEmpty() && !text.isBlank() && !contradicts(text, order) && minutesComeFromTools(text, minutes)) {
                     return answer(text, order, delay, called, "llm");
                 }
-                log.warn("Discarded an ungrounded LLM answer for order {}", order.id());
+                log.warn("Discarded an ungrounded LLM answer for order {}: {}", order.id(), text);
             } catch (IOException e) {
                 log.warn("LLM unavailable: {}", e.getMessage());
             } catch (InterruptedException e) {

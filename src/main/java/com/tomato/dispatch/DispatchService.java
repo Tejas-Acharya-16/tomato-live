@@ -1,5 +1,6 @@
 package com.tomato.dispatch;
 
+import com.tomato.common.Point;
 import com.tomato.order.Order;
 import com.tomato.order.OrderChanged;
 import com.tomato.order.OrderRepository;
@@ -179,46 +180,63 @@ public class DispatchService {
         events.publishEvent(new OrderChanged(order.id()));
     }
 
+    /** Who to ask, best first: riders already collecting nearby, then everybody else by distance. */
     private List<UUID> candidates(Order order, int attempts) {
         double radius = Math.min(maxRadiusKm, radiusKm * (1 + attempts / 5.0));
         List<UUID> nearest = locations.nearest(order.pickup(), radius, NEAREST_LIMIT);
         if (nearest.isEmpty()) return nearest;
 
-        // One query drops every full rider, so a busy evening does not mean locking each of them in turn.
-        // This is only a filter; offerTo() checks again under the rider's row lock.
-        Set<UUID> free = new HashSet<>(db.sql("""
+        Set<UUID> free = withSpace(nearest);
+        if (free.isEmpty()) return List.of();
+        free.removeAll(alreadyAsked(order));
+        Set<UUID> onTheWay = collectingNearby(order);
+
+        List<UUID> ordered = new ArrayList<>();
+        for (UUID id : nearest) if (free.contains(id) && onTheWay.contains(id)) ordered.add(id);
+        for (UUID id : nearest) if (free.contains(id) && !onTheWay.contains(id)) ordered.add(id);
+        return ordered;
+    }
+
+    /**
+     * One query drops every full rider, so a busy evening does not mean locking each of them in turn.
+     * This is only a filter; offerTo() checks again under the rider's row lock.
+     */
+    private Set<UUID> withSpace(List<UUID> riders) {
+        return new HashSet<>(db.sql("""
                         SELECT r.user_id FROM riders r
                          WHERE r.user_id IN (:ids)
                            AND r.capacity > r.active_orders + (SELECT count(*) FROM offers f
                                 WHERE f.rider_id = r.user_id AND f.status = 'PENDING' AND f.expires_at > clock_timestamp())
                         """)
-                .param("ids", nearest).query(UUID.class).list());
-        if (free.isEmpty()) return List.of();
+                .param("ids", riders).query(UUID.class).list());
+    }
 
-        // A rider who was offered this order in the last 2 minutes is not asked again yet, and one
-        // it was taken back from (CANCELLED) is never asked again.
-        Set<UUID> recentlyAsked = new HashSet<>(db.sql(
-                        "SELECT rider_id FROM offers WHERE order_id = ?"
-                                + " AND (status = 'CANCELLED' OR created_at > clock_timestamp() - interval '2 minutes')")
-                .param(order.id()).query(UUID.class).list());
+    /**
+     * A rider who was offered this order in the last 2 minutes is not asked again yet, and one it was
+     * taken back from (CANCELLED) is never asked again.
+     */
+    private List<UUID> alreadyAsked(Order order) {
+        return db.sql("""
+                        SELECT rider_id FROM offers
+                         WHERE order_id = ? AND (status = 'CANCELLED' OR created_at > clock_timestamp() - interval '2 minutes')
+                        """)
+                .param(order.id()).query(UUID.class).list();
+    }
 
-        // Batching: prefer a rider already collecting from this restaurant for a nearby address.
-        // In a surge the detour allowed is larger, so that each trip carries more.
+    /**
+     * Batching: riders already collecting from this restaurant for a nearby address. In a surge the
+     * detour allowed is larger, so that each trip carries more.
+     */
+    private Set<UUID> collectingNearby(Order order) {
         double detour = surge.active() ? SURGE_BATCH_DROP_METERS : BATCH_DROP_METERS;
-        Set<UUID> onTheWay = new HashSet<>();
+        Set<UUID> riders = new HashSet<>();
         db.sql("SELECT rider_id, drop_lat, drop_lng FROM orders WHERE restaurant_id = ? AND status = 'READY' AND rider_id IS NOT NULL")
                 .param(order.restaurantId())
-                .query((rs) -> {
-                    var other = new com.tomato.common.Point(rs.getDouble("drop_lat"), rs.getDouble("drop_lng"));
-                    if (other.metersTo(order.drop()) <= detour) {
-                        onTheWay.add(rs.getObject("rider_id", UUID.class));
-                    }
+                .query(row -> {
+                    Point drop = new Point(row.getDouble("drop_lat"), row.getDouble("drop_lng"));
+                    if (drop.metersTo(order.drop()) <= detour) riders.add(row.getObject("rider_id", UUID.class));
                 });
-
-        List<UUID> ordered = new ArrayList<>();
-        for (UUID id : nearest) if (onTheWay.contains(id) && free.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
-        for (UUID id : nearest) if (!onTheWay.contains(id) && free.contains(id) && !recentlyAsked.contains(id)) ordered.add(id);
-        return ordered;
+        return riders;
     }
 
     /**
