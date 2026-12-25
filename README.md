@@ -163,6 +163,7 @@ Then one of them is killed in the middle of 100 orders.
 | 300 orders, one of the two servers killed after a minute (`crash_test.sh`) | 300 of 300, 0 errors seen by clients, p95 1.3 s, the server back after 9 s | 300 of 300, 0 errors, with the other server restarted in the same run |
 | Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
 | Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | 3,858 and 4,318 in two runs of 60 s, p99 under 56 ms | 5,962, p99 34 ms |
+| A deploy of a new version, watched from outside (`watch_deploy.sh`) | 184 requests, 0 failed | not run |
 | Machine rebooted without warning | back in 22 s by itself | not run |
 
 Simulated riders look for offers once a second and accept at once, so most of the time to "accepted" is theirs.
