@@ -22,6 +22,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
@@ -47,6 +48,9 @@ public class TrackingHub {
             return o != null && riderId.equals(o.riderId()) && !o.status().isFinal();
         }
     }
+
+    // A comment: SSE clients skip it, so nobody has to handle a message that is not JSON.
+    private static final Set<ResponseBodyEmitter.DataWithMediaType> KEEP_ALIVE = SseEmitter.event().comment("keep-alive").build();
 
     private final Map<UUID, Channel> channels = new ConcurrentHashMap<>();
     // Rider -> watched orders, so a ping looks up its own orders instead of scanning every open stream.
@@ -92,7 +96,7 @@ public class TrackingHub {
                 // If a push is already waiting for its turn, it will pick up this newer position.
                 push(orderId, c -> {
                     Point newest = c.unsentPosition.getAndSet(null);
-                    if (newest != null) sendAll(orderId, c.emitters, "location", snapshot(c.order, newest));
+                    if (newest != null) sendAll(orderId, c.emitters, message(snapshot("location", c.order, newest)));
                 });
             }
         }
@@ -127,14 +131,15 @@ public class TrackingHub {
                 return set;
             });
         }
-        sendAll(orderId, to, "status", snapshot(order, null));
+        sendAll(orderId, to, message(snapshot("status", order, null)));
         if (order.status().isFinal()) to.forEach(SseEmitter::complete); // nothing more will ever change
     }
 
-    private Map<String, Object> snapshot(Order order, Point at) {
+    private Map<String, Object> snapshot(String type, Order order, Point at) {
         Point rider = at != null || order.riderId() == null || order.status().isFinal()
                 ? at : locations.positionOf(order.riderId());
         Map<String, Object> data = new HashMap<>();
+        data.put("type", type);
         data.put("order_id", order.id());
         data.put("status", order.status());
         data.put("rider_id", order.riderId());
@@ -143,10 +148,15 @@ public class TrackingHub {
         return data;
     }
 
-    private void sendAll(UUID orderId, Set<SseEmitter> emitters, String event, Object data) {
+    /** No event name, so every client gets it, including a browser's plain onmessage. The type is in the data. */
+    private static Set<ResponseBodyEmitter.DataWithMediaType> message(Map<String, Object> data) {
+        return SseEmitter.event().data(data).build();
+    }
+
+    private void sendAll(UUID orderId, Set<SseEmitter> emitters, Set<ResponseBodyEmitter.DataWithMediaType> message) {
         for (SseEmitter emitter : emitters) {
             try {
-                emitter.send(SseEmitter.event().name(event).data(data));
+                emitter.send(message);
             } catch (IOException | IllegalStateException e) {
                 remove(orderId, emitter); // client went away
             }
@@ -173,7 +183,7 @@ public class TrackingHub {
     @Scheduled(fixedDelay = 15_000)
     void heartbeat() {
         channels.keySet().forEach(orderId ->
-                push(orderId, channel -> sendAll(orderId, channel.emitters, "ping", "keep-alive")));
+                push(orderId, channel -> sendAll(orderId, channel.emitters, KEEP_ALIVE)));
         watchedByRider.forEach((riderId, watched) -> new HashSet<>(watched).forEach(orderId -> {
             if (!channels.containsKey(orderId)) forget(riderId, orderId);
         }));

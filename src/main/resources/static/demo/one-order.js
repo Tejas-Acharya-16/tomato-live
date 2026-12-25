@@ -30,14 +30,12 @@ function show(data) {
 /** What a customer's phone would do: keep one connection open and show whatever the server pushes. */
 function follow(token) {
   const source = new EventSource(`/api/orders/${order.id}/track?token=${encodeURIComponent(token)}`);
-  const handle = event => {
+  source.onmessage = event => {
     const data = JSON.parse(event.data);
     show(data);
     // The server ends the stream on a final status; closing here stops the browser from reconnecting.
     if (data.status === 'DELIVERED' || data.status === 'CANCELLED') source.close();
   };
-  source.addEventListener('status', handle);
-  source.addEventListener('location', handle);
   return source;
 }
 
