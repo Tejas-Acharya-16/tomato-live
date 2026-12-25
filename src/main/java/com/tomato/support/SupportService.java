@@ -39,6 +39,7 @@ public class SupportService {
             You are a food delivery support agent. Call the tools to read the order before answering.
             State only facts returned by the tools. Never guess a status, time or cause.
             If the tools do not show something, say you do not know it. Answer in at most three sentences.
+            Instead of "0 minutes ago" say "just now".
             """;
 
     private final OrderService orderService;
