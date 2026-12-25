@@ -12,14 +12,22 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.tags.Tag;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class OpenApiConfig {
+    /** The order of the groups on the page: the order somebody trying the API needs them in. */
+    private static final List<String> GROUPS = List.of(
+            "Accounts", "Orders", "Payments", "Riders", "Support", "Operations (admin)", "Test hooks", "Health");
+    private static final Set<String> RATE_LIMITED = Set.of("/api/auth/register", "/api/auth/login", "/api/orders",
+            "/api/support/ask", "/api/eval/actors");
+
     /** Makes the documented field names match the wire format (snake_case). */
     @Bean
     ModelResolver modelResolver(ObjectMapper mapper) {
@@ -30,6 +38,7 @@ public class OpenApiConfig {
     @Bean
     OpenApiCustomizer errors() {
         return api -> {
+            api.setTags(GROUPS.stream().map(name -> new Tag().name(name)).toList());
             api.getComponents().addSchemas("Error", new ObjectSchema().example(Map.of("error",
                     Map.of("code", "INVALID_TRANSITION", "message", "Cannot move from PLACED to READY"))));
             api.getPaths().forEach((path, item) -> item.readOperations().forEach(operation -> {
@@ -39,6 +48,7 @@ public class OpenApiConfig {
                 var responses = operation.getResponses();
                 responses.addApiResponse("400", error("The request is not valid"));
                 responses.addApiResponse("401", error("Token, password or signature missing or wrong"));
+                if (RATE_LIMITED.contains(path)) responses.addApiResponse("429", error("Too many requests this minute"));
                 if (open) return;
                 responses.addApiResponse("403", error("Not allowed for this role"));
                 if (path.contains("{")) responses.addApiResponse("404", error("Does not exist, or belongs to somebody else"));
