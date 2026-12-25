@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Run in Azure Cloud Shell (Bash), from a clone of this repository:
 #   WEBHOOK_SECRET=<from the problem statement> bash deploy/azure.sh
-# Creates one small VM in resource group tomato-rg, opens ports 22, 80 and 443, and deploys the
-# latest commit from GitHub. Running it again redeploys. To delete everything: az group delete -n tomato-rg
+# Creates one small VM in resource group tomato-india, opens ports 22, 80 and 443, and deploys the
+# latest commit from GitHub. Running it again redeploys. To delete everything: az group delete -n tomato-india
 set -euo pipefail
 
 : "${WEBHOOK_SECRET:?put WEBHOOK_SECRET=... in front of the command; the value is in the problem statement}"
 repo=${REPO_URL:-$(git -C "$(dirname "$0")/.." remote get-url origin)}
-group=tomato-rg
+group=tomato-india
 user=azureuser
 
 if [ -z "${LLM_API_KEY+x}" ]; then
@@ -19,13 +19,14 @@ vm=$(az vm list -g "$group" --query "[0].name" -o tsv 2>/dev/null || true)
 if [ -z "$vm" ]; then
   # A student subscription may use only a few regions, and they differ between accounts.
   allowed=$(az policy assignment list --query "[].parameters.listOfAllowedLocations.value[]" -o tsv 2>/dev/null || true)
-  preferred="centralindia southindia southeastasia eastasia uaenorth koreacentral japaneast"
+  preferred="indiasouthcentral centralindia southindia southeastasia koreacentral japaneast uaenorth"
   regions=""
+  skip=eastasia # Hong Kong: the Gemini API refuses calls from there
   for r in $preferred; do
     if [ -z "$allowed" ] || grep -qx "$r" <<<"$allowed"; then regions+=" $r"; fi
   done
   for r in $allowed; do
-    grep -qw "$r" <<<"$preferred" || regions+=" $r"
+    grep -qw "$r" <<<"$preferred $skip" || regions+=" $r"
   done
   label="tomato-live-$(az account show --query id -o tsv | cut -c1-8)"
   # A new subscription has to switch these services on once.
