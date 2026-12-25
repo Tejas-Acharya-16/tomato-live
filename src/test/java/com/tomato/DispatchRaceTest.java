@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +37,12 @@ class DispatchRaceTest {
 
     // Far from any other data in a shared dev database.
     private final Point here = new Point(-40.0 + Math.random(), 100.0 + Math.random());
+
+    /** Orders left waiting by an earlier run could be near enough to take one of our riders. */
+    @BeforeEach
+    void emptyTheQueue() {
+        db.sql("DELETE FROM dispatch_jobs").update();
+    }
 
     @Test
     void parallelDispatchNeverDoubleAssignsOrOverfills() throws Exception {
