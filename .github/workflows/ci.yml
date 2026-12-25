@@ -54,7 +54,8 @@ jobs:
       - name: Set it up as a server, then deploy again without a failed request
         run: |
           docker compose down -v; rm .env
-          ./deploy/setup.sh localhost
+          # Port 443 of GitHub's machine is now and then in use for a moment. Show by whom, and run the script again.
+          ./deploy/setup.sh localhost || { sudo ss -tanp | grep -E ':(80|443) '; sleep 15; ./deploy/setup.sh localhost; }
           curl -fsk https://localhost/docs -L -o /dev/null
           (while :; do curl -sk -o /dev/null -m 10 -w '%{http_code}\n' https://localhost/health; sleep 0.1; done > answers.log) & watcher=$!
           docker compose --profile prod up -d --force-recreate --no-deps app-2 && sleep 25
@@ -62,6 +63,4 @@ jobs:
           kill $watcher; sort answers.log | uniq -c; ! grep -v '^200$' answers.log
       - if: failure()
         run: |
-          sudo ss -tanp | grep -E ':(80|443) ' || true
-          docker version --format '{{.Server.Version}}'; cat /etc/docker/daemon.json
           docker compose --profile prod logs --tail 80
