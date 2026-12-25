@@ -21,12 +21,14 @@ import com.tomato.order.OrderStatus;
 import com.tomato.rider.LocationStore;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** What the queue does when things do not go smoothly. */
 @SpringBootTest(properties = {"app.dispatch.enabled=false"})
@@ -37,6 +39,7 @@ class QueueTest {
     @Autowired OrderRepository stored;
     @Autowired DispatchService dispatch;
     @Autowired JdbcClient db;
+    @Autowired TransactionTemplate tx;
     @MockitoSpyBean LocationStore locations;
 
     private final Point kitchen = new Point(-30.0 + Math.random(), 20.0 + Math.random());
@@ -63,6 +66,32 @@ class QueueTest {
         assertEquals(List.of(waiting), offered(rider));
         while (dispatch.runOne()) { }
         assertEquals(List.of(waiting), offered(rider), "the newer order " + newer + " has to wait");
+    }
+
+    @Test
+    void theOldestOrderIsNotSkippedWhileAnotherWorkerHoldsIt() throws Exception {
+        UUID restaurant = data.restaurant(kitchen);
+        UUID rider = data.rider(kitchen, 1);
+        UUID first = assignedOrder(restaurant, rider);
+        UUID oldest = data.readyOrder(restaurant, kitchen);
+        data.readyOrder(restaurant, kitchen);
+        data.runQueue(); // both have been tried and are waiting now
+        deliver(first, rider);
+
+        CountDownLatch held = new CountDownLatch(1);
+        Thread otherWorker = Thread.ofVirtual().start(() -> tx.executeWithoutResult(status -> {
+            db.sql("SELECT order_id FROM dispatch_jobs WHERE order_id = ? FOR UPDATE").param(oldest).query(UUID.class).single();
+            held.countDown();
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        held.await();
+        assertTrue(dispatch.runOne());
+        otherWorker.join();
+        assertEquals(List.of(oldest), offered(rider));
     }
 
     @Test

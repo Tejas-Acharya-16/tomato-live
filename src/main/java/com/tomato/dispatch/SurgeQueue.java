@@ -51,11 +51,10 @@ public class SurgeQueue {
     }
 
     /**
-     * The longest-waiting order this rider could collect, with its queue row and order row locked.
-     * Only orders near the rider count, otherwise one unreachable order would be picked every time.
-     * SKIP LOCKED: the caller already holds locks, so it must never wait here.
+     * The longest-waiting order this rider could collect. Only orders near the rider count,
+     * otherwise one unreachable order would be picked every time.
      */
-    Optional<UUID> claimOldestNear(UUID riderId) {
+    Optional<UUID> longestWaitingNear(UUID riderId) {
         Point rider = locations.positionOf(riderId);
         if (rider == null) return Optional.empty(); // offline: there is nobody to offer anything to
         double latSpan = reachKm / KM_PER_DEGREE;
@@ -66,7 +65,7 @@ public class SurgeQueue {
                         + " AND r.lat BETWEEN ? AND ? AND r.lng BETWEEN ? AND ?"
                         + " AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id = j.order_id AND f.rider_id = ?"
                         + "                 AND (f.status = 'CANCELLED' OR f.created_at > clock_timestamp() - interval '2 minutes'))"
-                        + " ORDER BY j.enqueued_at LIMIT 1 FOR NO KEY UPDATE OF j, o SKIP LOCKED")
+                        + " ORDER BY j.enqueued_at LIMIT 1")
                 .params(rider.lat() - latSpan, rider.lat() + latSpan, rider.lng() - lngSpan, rider.lng() + lngSpan, riderId)
                 .query(UUID.class).optional();
     }

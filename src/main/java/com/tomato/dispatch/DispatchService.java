@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -82,6 +83,7 @@ public class DispatchService {
     /**
      * Gives a rider their space back and offers it to the order that has waited longest nearby.
      * Both happen in one transaction, so no other worker can hand the space to a newer order first.
+     * The order is locked before the rider, as everywhere else.
      */
     private boolean reuseFreedSlot() {
         var rider = db.sql("""
@@ -91,9 +93,25 @@ public class DispatchService {
                         """)
                 .query(UUID.class).optional();
         if (rider.isEmpty()) return false;
+        Optional<UUID> waiting = lockLongestWaitingNear(rider.get());
         db.sql("UPDATE riders SET active_orders = active_orders - 1 WHERE user_id = ?").param(rider.get()).update();
-        surge.claimOldestNear(rider.get()).ifPresent(orderId -> offerTo(orderId, rider.get()));
+        waiting.ifPresent(orderId -> offerTo(orderId, rider.get()));
         return true;
+    }
+
+    /**
+     * Another worker may be trying this very order right now. Skipping it would let a newer order jump
+     * ahead, so wait the few milliseconds until that worker is done, then look again.
+     */
+    private Optional<UUID> lockLongestWaitingNear(UUID riderId) {
+        for (int i = 0; i < 5; i++) {
+            Optional<UUID> oldest = surge.longestWaitingNear(riderId);
+            if (oldest.isEmpty()) return oldest;
+            db.sql("SELECT order_id FROM dispatch_jobs WHERE order_id = ? FOR UPDATE").param(oldest.get()).query(UUID.class).optional();
+            orders.lock(oldest.get());
+            if (surge.longestWaitingNear(riderId).equals(oldest)) return oldest;
+        }
+        return Optional.empty(); // very busy: the waiting orders try again by themselves within 5 s
     }
 
     private boolean handleOldestDue(AtomicReference<UUID> taken) {
