@@ -197,6 +197,8 @@ def auth_checks():
         "Origin": "https://example.com", "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "authorization,content-type,idempotency-key"})
     reply = conn.getresponse()
+    names = ("Content-Security-Policy", "X-Content-Type-Options", "X-Frame-Options", "Referrer-Policy")
+    check("M1", "security headers are set", all(reply.getheader(n) for n in names), reply.getheaders())
     check("M1", "a web page on another site may call the API",
           reply.status == 200 and reply.getheader("Access-Control-Allow-Origin") == "*", (reply.status, reply.getheaders()))
 
@@ -415,6 +417,41 @@ def tracking_checks():
           late.wait(lambda e: e[1]["status"] == "DELIVERED") and late.wait(lambda e: late.closed, 5), late.events)
 
 
+def eta_checks():
+    """One rider, two orders, doors 660 m north and 670 m south: the second customer waits for both trips."""
+    group = actors(riders=1, customers=2)
+    rider, restaurant = group["riders"][0], group["restaurants"][0]
+    lat, lng = group["near"]["lat"], group["near"]["lng"]
+    ping(rider, lat, lng)
+    trips = []
+    for customer, north in zip(group["customers"], (0.00594, -0.00603)):
+        order = place(customer, restaurant, drop={"lat": lat + north, "lng": lng})[1]
+        pay(order)
+        status(order, restaurant, "ACCEPTED")
+        status(order, restaurant, "READY")
+        offer = wait_offer(rider, order["id"])
+        if not offer:
+            check("M5", "offer for the shared trip", False, "no offer")
+            return
+        accept(rider, offer)
+        trips.append((order, customer))
+    for order, _ in trips:
+        status(order, rider, "PICKED_UP")
+    ping(rider, lat, lng)
+
+    def eta(trip):
+        return call("GET", f"/api/orders/{trip[0]['id']}", token=trip[1]["token"])[1]["eta_seconds"]
+    first, second = eta(trips[0]), eta(trips[1])
+    check("M5", "on a shared trip the second customer's ETA includes the first stop", second > 2.5 * first, (first, second))
+    stream = Stream(f"/api/orders/{trips[1][0]['id']}/track", trips[1][1]["token"])
+    stream.wait(lambda e: e[1]["eta_seconds"])
+    ping(rider, lat + 0.00594, lng)
+    status(trips[0][0], rider, "DELIVERED")
+    check("M5", "and falls at once when the first order is delivered",
+          stream.wait(lambda e: e[0] == "status" and e[1]["eta_seconds"] and e[1]["eta_seconds"] < second - 60), stream.events[-2:])
+    status(trips[1][0], rider, "DELIVERED")
+
+
 def support_checks():
     group = actors(customers=2)
     customer, other = group["customers"]
@@ -504,7 +541,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.base = args.base.rstrip("/")
     args.secret = os.environ.get("WEBHOOK_SECRET") or sys.exit("set WEBHOOK_SECRET to the server's value")
-    groups = [auth_checks, order_checks, webhook_checks, dispatch_checks, nearest_checks, batching_checks, tracking_checks,
+    groups = [auth_checks, order_checks, webhook_checks, dispatch_checks, nearest_checks, batching_checks, tracking_checks, eta_checks,
               support_checks, surge_checks]
     if args.slow:
         groups.append(slow_checks)
