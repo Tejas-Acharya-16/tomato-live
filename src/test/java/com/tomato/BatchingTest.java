@@ -13,7 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Two orders from one restaurant, and a second rider who is always closer than the first. */
-@SpringBootTest(properties = {"app.dispatch.enabled=false"})
+@SpringBootTest(properties = {"app.dispatch.enabled=false", "app.refunds.enabled=false"})
 class BatchingTest {
     @Autowired TestData data;
     @Autowired OfferService offers;

@@ -254,11 +254,70 @@ def order_checks():
     check("M2", "unknown status is 400", is_error(s, b, 400), (s, b))
     s, b = status(a, restaurant, "CANCELLED")
     check("M2", "restaurant can cancel an accepted order", s == 200 and b.get("status") == "CANCELLED", (s, b))
-    check("M6", "a paid order that is cancelled is marked for refund", b.get("refund_due") is True, b)
+    check("M6", "a paid order that is cancelled is marked for refund", b.get("refund") in ("PENDING", "SENT"), b)
     s, b = status(a, restaurant, "READY")
     check("M2", "a cancelled order stays cancelled", is_error(s, b, 409), (s, b))
     s, b = call("GET", f"/api/orders/{a['id']}", token=other["token"])
     check("M1", "another customer cannot read the order", is_error(s, b, 404), (s, b))
+
+
+def refund_checks():
+    group = actors()
+    customer, restaurant = group["customers"][0], group["restaurants"][0]
+
+    def refunded(order):
+        for _ in range(50):
+            body = call("GET", f"/api/orders/{order['id']}", token=customer["token"])[1]
+            if body.get("refund") == "SENT":
+                break
+            time.sleep(0.2)
+        sent = [e for e in body["timeline"] if e["note"] == "refund sent"]
+        return body.get("refund") == "SENT" and body.get("refund_due") is False and len(sent) == 1, body
+
+    order = place(customer, restaurant)[1]
+    pay(order)
+    with ThreadPoolExecutor(5) as pool:
+        codes = sorted(s for s, _ in pool.map(lambda _: status(order, customer, "CANCELLED"), range(5)))
+    ok, body = refunded(order)
+    check("M6", "a paid order cancelled five times at once is refunded once", codes == [200, 403, 403, 403, 403] and ok, (codes, body))
+
+    order = place(customer, restaurant)[1]
+    body = status(order, customer, "CANCELLED")[1]
+    check("M6", "nothing is refunded for an order that was never paid", body.get("refund") is None and not body.get("refund_due"), body)
+    pay(order)
+    check("M6", "money that arrives after the cancellation goes back", *refunded(order))
+
+
+def list_checks():
+    group = actors(restaurants=2, customers=2)
+    mine, theirs = group["customers"]
+    first, second = group["restaurants"]
+    placed = [place(mine, first if i % 2 else second)[1]["id"] for i in range(5)]
+    place(theirs, first)
+
+    def page(actor, query=""):
+        return call("GET", "/api/orders" + query, token=actor["token"])
+    s, b = page(mine)
+    check("M1", "a customer lists their own orders, newest first",
+          s == 200 and [o["id"] for o in b["orders"]] == placed[::-1] and b["next"] is None, (s, b))
+    s, b = page(first)
+    check("M1", "a restaurant lists only the orders sent to it",
+          s == 200 and len(b["orders"]) == 3 and all(o["restaurant_id"] == first["id"] for o in b["orders"]), (s, b))
+    seen, query = [], "?limit=2"
+    while query and len(seen) < 10:
+        b = page(mine, query)[1]
+        seen += [o["id"] for o in b["orders"]]
+        if len(seen) == 2:
+            place(mine, first)  # a new order between two pages must not shift them
+        query = f"?limit=2&before={b['next']}" if b["next"] else None
+    check("M1", "pages of two cover every order once", seen == placed[::-1], (seen, placed))
+    s, b = page(mine, "?status=DELIVERED")
+    check("M1", "the list can be filtered by status", s == 200 and b["orders"] == [], (s, b))
+    for query in ("?limit=0", "?limit=101", "?limit=x", "?status=FLYING", "?before=1"):
+        s, b = page(mine, query)
+        if not is_error(s, b, 400):
+            break
+    check("M1", "a wrong filter is 400", is_error(s, b, 400), (query, s, b))
 
 
 def webhook_checks():
@@ -588,7 +647,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     args.base = args.base.rstrip("/")
     args.secret = os.environ.get("WEBHOOK_SECRET") or sys.exit("set WEBHOOK_SECRET to the server's value")
-    groups = [auth_checks, order_checks, webhook_checks, dispatch_checks, race_checks, nearest_checks, batching_checks, tracking_checks, eta_checks,
+    groups = [auth_checks, order_checks, webhook_checks, refund_checks, list_checks, dispatch_checks, race_checks, nearest_checks, batching_checks, tracking_checks, eta_checks,
               support_checks, surge_checks]
     if args.slow:
         groups.append(slow_checks)

@@ -1,4 +1,4 @@
-// Eight attacks that a visitor can run against this server. Each one returns whether the server held, and what it said.
+// Nine attacks that a visitor can run against this server. Each one returns whether the server held, and what it said.
 import { $, accept, api, must, newKey, nextOffer, ping, setStatus, sleep } from './common.js';
 
 let session;
@@ -83,6 +83,19 @@ const ATTACKS = [
   ['Send a real payment twice', 'It counts once', async () => {
     const { first, replay } = must(await pay(await newOrder()), 200).data;
     return [!first.duplicate && replay.duplicate, 'First time: counted. Second time: recognised as a duplicate'];
+  }],
+  ['Cancel a paid order five times at once', 'The money goes back once', async () => {
+    const order = await newOrder();
+    must(await pay(order), 200);
+    const answers = await Promise.all(Array.from({ length: 5 }, () => setStatus(order, session.customer, 'CANCELLED')));
+    let stored;
+    for (let i = 0; i < 20 && stored?.refund !== 'SENT'; i++) {
+      await sleep(200);
+      stored = (await read(order)).data;
+    }
+    const cancelled = answers.filter(a => a.status === 200).length;
+    const refunds = stored.timeline.filter(e => e.note === 'refund sent').length;
+    return [cancelled === 1 && refunds === 1, `${cancelled} of 5 counted. Refunds of ₹${stored.total} sent: ${refunds}`];
   }],
   ['Cook an order nobody has paid for', 'Refused', async () => {
     const order = await newOrder();

@@ -19,7 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /** Needs a real Postgres and Redis (docker compose up postgres redis). */
-@SpringBootTest(properties = {"app.dispatch.enabled=false"})
+@SpringBootTest(properties = {"app.dispatch.enabled=false", "app.refunds.enabled=false"})
 class DispatchRaceTest {
     @Autowired TestData data;
     @Autowired OfferService offers;

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import com.tomato.common.Point;
 import com.tomato.order.Order;
 import com.tomato.order.OrderStatus;
+import com.tomato.payment.RefundService;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Set;
@@ -50,6 +51,18 @@ class SupportGuardTest {
         assertEquals(false, SupportService.namesAStageNotReached("Your food is on its way.", order(OrderStatus.PICKED_UP)));
         assertEquals(false, SupportService.namesAStageNotReached("Picked up, then delivered.", order(OrderStatus.DELIVERED)));
         assertEquals(false, SupportService.namesAStageNotReached("The order was cancelled.", order(OrderStatus.CANCELLED)));
+    }
+
+    @Test
+    void saysTheMoneyIsBackOnlyWhenItIs() {
+        for (String promise : new String[] {"You have been refunded.", "Your refund has been sent.", "Aapka refund ho gaya hai.",
+                "आपका रिफंड हो गया है।"}) {
+            assertEquals(true, SupportService.promisesARefund(promise, null), promise);
+            assertEquals(true, SupportService.promisesARefund(promise, RefundService.State.PENDING), promise);
+            assertEquals(false, SupportService.promisesARefund(promise, RefundService.State.SENT), promise);
+        }
+        assertEquals(false, SupportService.promisesARefund("I cannot issue a refund.", null));
+        assertEquals(false, SupportService.promisesARefund("Your refund is being sent.", RefundService.State.PENDING));
     }
 
     @Test

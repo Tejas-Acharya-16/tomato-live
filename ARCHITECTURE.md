@@ -38,6 +38,7 @@ flowchart LR
 | `dispatch_jobs` | orders that need a rider | one job per order |
 | `freed_slots` | riders who just finished an order | written by the request, used up by a worker |
 | `payment_events` | processed webhook ids | primary key stops replays |
+| `refunds` | money that has to go back, when to try, provider reference | primary key: one refund per order |
 | `order_events` | timeline | feeds support answers and delay reasons |
 
 Redis: `riders:geo` (positions) and `riders:seen` (last ping), always written together by one Lua script.
@@ -61,6 +62,16 @@ An admin may do any step the state machine allows. Moving somebody else's order 
    then runs `UPDATE riders ... WHERE active_orders < capacity`.
 3. The dispatcher locks the rider and counts load plus open offers before offering.
 4. Unique indexes and the CHECK constraint back this up if the code is ever wrong.
+
+## Refunds
+
+A row in `refunds` is written in the transaction that cancels a paid order. The same happens when money arrives
+for an order that is already cancelled: both take the order's lock, so whichever comes second sees the other.
+
+A worker with a thread of its own claims the row, commits, and only then calls the provider. No lock is held
+while we wait for somebody else's server. If the call fails, or our server dies before the answer is stored, the
+refund is due again after a minute, then 2, 4 and so on. Every try carries the order id as the idempotency key,
+so asking twice moves the money once.
 
 ## The arrival time
 
@@ -101,6 +112,7 @@ minutes that no tool returned.
 | Redis is down | Orders, payments and status changes still work, without rider positions. Pings and dispatch answer 503 or wait, and recover by themselves |
 | Postgres is down | 503 after 5 s, not a hanging request |
 | One order always fails to dispatch | It is moved back 10 s each time, so it cannot block the orders behind it |
+| The payment provider is down | Refunds stay `PENDING` and are tried again, at first after a minute, at most an hour apart |
 | The AI is slow or down | A busy reply is retried once. After 12 s in total the customer gets a template answer with the same facts |
 | A rider accepts but never comes | `GET /api/ops/delays` shows it. `POST /api/ops/orders/:id/reassign` finds another rider. A person decides, because a silent rider may be two minutes away |
 | A message between servers is lost | Every 5 s each server compares its watched orders with the database, in one query, and sends what it missed |
@@ -111,7 +123,7 @@ minutes that no tool returned.
 
 - The check on AI answers reads English and Hindi, in both scripts. An answer in another language passes
   unchecked, so clients should show the `status` field next to it, which always comes from the database.
-- A paid order that is cancelled shows `refund_due: true`. Nothing sends the money back.
+- Refunds go to a mock provider, like the payments of the brief. `PaymentProvider` is the one class to replace.
 - The webhook accepts signatures up to 300 s old; repeats inside that window are stopped by the event id.
 
 ## Trade-offs

@@ -27,7 +27,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /** The whole tool-calling conversation, over HTTP, against a stand-in for the model. */
-@SpringBootTest(properties = {"app.dispatch.enabled=false", "app.llm.api-key=test-key"})
+@SpringBootTest(properties = {"app.dispatch.enabled=false", "app.refunds.enabled=false", "app.llm.api-key=test-key"})
 class SupportToolLoopTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final List<JsonNode> received = new CopyOnWriteArrayList<>();

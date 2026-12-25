@@ -6,6 +6,7 @@ import com.tomato.common.ApiException;
 import com.tomato.order.Order;
 import com.tomato.order.OrderChanged;
 import com.tomato.order.OrderRepository;
+import com.tomato.order.OrderStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -34,15 +35,18 @@ public class PaymentController {
     private final OrderRepository orders;
     private final TransactionTemplate tx;
     private final ApplicationEventPublisher events;
+    private final RefundService refunds;
 
     public PaymentController(@Value("${app.webhook-secret}") String secret, ObjectMapper json, JdbcClient db,
-                             OrderRepository orders, TransactionTemplate tx, ApplicationEventPublisher events) {
+                             OrderRepository orders, TransactionTemplate tx, ApplicationEventPublisher events,
+                             RefundService refunds) {
         this.secret = secret;
         this.json = json;
         this.db = db;
         this.orders = orders;
         this.tx = tx;
         this.events = events;
+        this.refunds = refunds;
     }
 
     @Operation(summary = "Signed payment event", description = """
@@ -101,6 +105,7 @@ public class PaymentController {
         if (!order.paid()) {
             db.sql("UPDATE orders SET paid = TRUE, updated_at = now() WHERE id = ?").param(orderId).update();
             orders.addEvent(orderId, order.status().name(), "payment received");
+            if (order.status() == OrderStatus.CANCELLED) refunds.owe(order); // cancelled while the customer was paying
             events.publishEvent(new OrderChanged(orderId, order.riderId()));
         }
         return false;

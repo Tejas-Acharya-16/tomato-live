@@ -11,6 +11,7 @@ import com.tomato.order.Order;
 import com.tomato.order.OrderRepository;
 import com.tomato.order.OrderService;
 import com.tomato.order.OrderStatus;
+import com.tomato.payment.RefundService;
 import com.tomato.rider.LocationStore;
 import com.tomato.tracking.EtaService;
 import java.io.IOException;
@@ -49,15 +50,18 @@ public class SupportService {
     private final OrderRepository orders;
     private final LocationStore locations;
     private final EtaService etas;
+    private final RefundService refunds;
     private final LlmClient llm;
     private final ObjectMapper json;
 
     public SupportService(OrderService orderService, OrderRepository orders, LocationStore locations, EtaService etas,
+                          RefundService refunds,
                           LlmClient llm, ObjectMapper json) {
         this.orderService = orderService;
         this.orders = orders;
         this.locations = locations;
         this.etas = etas;
+        this.refunds = refunds;
         this.llm = llm;
         this.json = json;
     }
@@ -76,7 +80,8 @@ public class SupportService {
                 List<String> called = new ArrayList<>();
                 Set<Long> minutes = new HashSet<>();
                 String text = converse(question, order, delay, called, minutes);
-                if (!called.isEmpty() && !text.isBlank() && !namesAStageNotReached(text, order) && minutesComeFromTools(text, minutes)) {
+                if (!called.isEmpty() && !text.isBlank() && !namesAStageNotReached(text, order)
+                        && !promisesARefund(text, refunds.stateOf(order)) && minutesComeFromTools(text, minutes)) {
                     return answer(text, order, delay, called, "llm");
                 }
                 log.warn("Discarded an ungrounded LLM answer for order {}: {}", order.id(), text);
@@ -136,7 +141,9 @@ public class SupportService {
             case "get_order_status" -> {
                 var rider = order.riderId() == null ? null : locations.positionOf(order.riderId());
                 out.put("status", order.status().name()).put("paid", order.paid())
-                        .put("rider_assigned", order.riderId() != null);
+                        .put("rider_assigned", order.riderId() != null).put("total_in_rupees", order.total());
+                var refund = refunds.stateOf(order);
+                if (refund != null) out.put("refund", refund == RefundService.State.SENT ? "sent to the customer" : "being sent");
                 Long eta = etas.seconds(order, rider);
                 if (eta != null) {
                     out.put("eta_minutes", Math.max(1, eta / 60));
@@ -198,6 +205,14 @@ public class SupportService {
     private static Pattern stage(String names) {
         return Pattern.compile(names, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     }
+    /** Money is said to be back only when it is. */
+    static boolean promisesARefund(String text, RefundService.State refund) {
+        return refund != RefundService.State.SENT && REFUNDED.matcher(text).find();
+    }
+
+    private static final Pattern REFUNDED = stage("\\brefunded\\b|\\brefund (has been|was|is) (sent|processed|issued|completed|done)\\b"
+            + "|\\brefund( kar)?( ho| mil| bhej)?( diya)? (gay[aei]|chuk[aei])\\b|रिफंड (हो|मिल|भेज|कर)( दिया)? (गया|चुका)");
+
     private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*-?\\s*(min|मिनट|मिनिट)");
 
     /** The model may only quote a number of minutes that a tool actually returned. */
@@ -217,6 +232,10 @@ public class SupportService {
             text += " It is late because " + delay.explanation() + " (" + delay.minutesInStage() + " minutes so far).";
         } else if (delay.reason() == DelayClassifier.Reason.ON_TIME) {
             text += " It is on time.";
+        }
+        var refund = refunds.stateOf(order);
+        if (refund != null) {
+            text += " Your refund of ₹" + order.total() + (refund == RefundService.State.SENT ? " has been sent." : " is being sent.");
         }
         if (eta != null) text += " Estimated arrival in about " + Math.max(1, eta / 60) + " minutes.";
         return text;

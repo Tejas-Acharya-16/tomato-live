@@ -46,8 +46,9 @@ The page starts by itself:
 - **The dinner rush:** 30 orders and 12 riders in under a minute, with every step counted. At the end the page
   reads each order back from the server and checks that exactly one rider had it.
 - **Follow one order:** every call written out, live tracking over SSE, and support.
-- **Try to break it:** eight attacks, one click each: ten equal orders at once, 24 taps on one offer by three
-  riders, an accept after 30 s, a forged and a repeated payment, an unpaid order, a stranger, and a lie for the AI.
+- **Try to break it:** nine attacks, one click each: ten equal orders at once, 24 taps on one offer by three
+  riders, an accept after 30 s, a forged and a repeated payment, five cancellations at once, an unpaid order,
+  a stranger, and a lie for the AI.
 
 The page plays the people; the server makes every decision through its public API. It exists only with
 `EVAL_ENABLED=true`. Its two helper calls (`/api/demo/*`) create throwaway accounts and stand in for the
@@ -110,6 +111,11 @@ Live tracking: `GET /api/orders/:id/track` (SSE). Every `data:` line is JSON wit
 `type` (`status` or `location`), `order_id, status, rider_id, rider_location, eta_seconds`.
 Browsers may pass `?token=`.
 
+My orders: `GET /api/orders?status=&limit=20&before=` lists the caller's orders, newest first. `next` in the answer
+is the `before` of the next page.
+
+A cancelled order that was paid shows `refund`: `PENDING`, then `SENT`. The provider is a mock, no real money moves.
+
 Any website may call `/api/**` (CORS), because access depends on the token and not on cookies.
 The OpenAPI file is at `/openapi.json`.
 
@@ -128,9 +134,11 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | M4 dispatch, 30 s offers, no double assignment | `DispatchRaceTest`, `QueueTest`, `contract_check.py --slow`, simulator |
 | M5 SSE tracking with a falling ETA, right on shared trips too | `EtaTest`, `contract_check.py`, also with the customer on another server (`--track-from`) |
 | M6 signed webhook: forged, stale, changed and repeated | `contract_check.py`, `RulesTest` |
+| Refunds: once per order, tried again after a failure, also when the money arrives after the cancellation | `RefundTest`, `contract_check.py` |
+| "My orders": own orders only, stable pages, filter by status | `contract_check.py` |
 | M7 support answers, delay reasons | `contract_check.py` (template answers), `SupportToolLoopTest` (the tool conversation against a stand-in model), `SupportGuardTest`. `ask_support.py` on the live link, three runs: 18 of 18 answered by Gemini. With `--late`, 7 of 7, including a trick question in Hinglish, and the true reason for an order that nobody had taken for 2 minutes |
 | Bonus: batching, surge-aware queue, rate limiting | `contract_check.py` (all three), `BatchingTest` |
-| Demo page | Dinner rush, single order, all eight attacks and switching between them in headless Chrome, desktop and phone width |
+| Demo page | Dinner rush, single order, all nine attacks and switching between them in headless Chrome, desktop and phone width |
 
 ## Measured
 
@@ -192,8 +200,9 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 25 Dec | Reviewed the code against the brief again, stopped servers and databases under load, fixed what broke, rebuilt the demo page |
 | 25 Dec | Read the brief as an outside tester would, documented every endpoint in `/docs`, fixed the test hooks and the SSE format, wrote the curl tour |
 | 25 Dec | Made tracking work across servers, woke the workers on commit, added the 3-hourly check of the live link |
-| 25 Dec | Rebuilt the first screen of the demo page and added the eight attacks |
+| 25 Dec | Rebuilt the first screen of the demo page and added eight attacks |
 | 25 Dec | Scored the project as a strict judge would, fixed the ETA, checked Hindi answers, added security headers and race checks, measured pings on the live server |
+| 25 Dec | Added refunds through a queue and the order list, with their tests and a ninth attack |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.

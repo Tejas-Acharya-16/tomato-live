@@ -1,5 +1,6 @@
 package com.tomato.order;
 
+import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
 import java.sql.ResultSet;
@@ -69,6 +70,26 @@ public class OrderRepository {
     public Optional<Order> findByKey(UUID customerId, String key) {
         return db.sql(SELECT + " WHERE o.customer_id = ? AND o.idempotency_key = ?")
                 .params(customerId, key).query(OrderRepository::map).optional();
+    }
+
+    /** The caller's column is chosen here and never comes from the request. */
+    public List<Order> page(Role role, UUID userId, OrderStatus status, UUID before, int limit) {
+        String mine = switch (role) {
+            case CUSTOMER -> "o.customer_id = :me";
+            case RESTAURANT -> "o.restaurant_id = :me";
+            case RIDER -> "o.rider_id = :me";
+            case ADMIN -> "TRUE";
+        };
+        var query = db.sql(SELECT + " WHERE " + mine
+                        + (status == null ? "" : " AND o.status = :status")
+                        // Continues after an order instead of skipping rows, so new orders do not shift the pages.
+                        + (before == null ? "" : " AND (o.created_at, o.id) < (SELECT created_at, id FROM orders WHERE id = :before)")
+                        + " ORDER BY o.created_at DESC, o.id DESC LIMIT :limit")
+                .param("limit", limit);
+        if (role != Role.ADMIN) query = query.param("me", userId);
+        if (status != null) query = query.param("status", status.name());
+        if (before != null) query = query.param("before", before);
+        return query.query(OrderRepository::map).list();
     }
 
     public Optional<Order> latestFor(UUID customerId) {

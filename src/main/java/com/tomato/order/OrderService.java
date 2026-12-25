@@ -7,6 +7,7 @@ import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
+import com.tomato.payment.RefundService;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
@@ -53,12 +54,15 @@ public class OrderService {
     private final JdbcClient db;
     private final ObjectMapper json;
     private final ApplicationEventPublisher events;
+    private final RefundService refunds;
 
-    public OrderService(OrderRepository orders, JdbcClient db, ObjectMapper json, ApplicationEventPublisher events) {
+    public OrderService(OrderRepository orders, JdbcClient db, ObjectMapper json, ApplicationEventPublisher events,
+                        RefundService refunds) {
         this.orders = orders;
         this.db = db;
         this.json = json;
         this.events = events;
+        this.refunds = refunds;
     }
 
     /**
@@ -129,6 +133,7 @@ public class OrderService {
             db.sql("INSERT INTO dispatch_jobs(order_id) VALUES (?) ON CONFLICT DO NOTHING").param(orderId).update();
         }
         if (next == OrderStatus.CANCELLED) {
+            if (order.paid()) refunds.owe(order);
             db.sql("UPDATE offers SET status = 'CANCELLED' WHERE order_id = ? AND status = 'PENDING'")
                     .param(orderId).update();
         }
@@ -155,6 +160,12 @@ public class OrderService {
 
     private static boolean owns(AuthUser user, Role role, UUID ownerId) {
         return user.role() == role && user.id().equals(ownerId);
+    }
+
+    /** Newest first, only orders the caller is part of; an admin sees all. {@code before} is the last id of the page before. */
+    public List<Order> list(AuthUser user, OrderStatus status, UUID before, int limit) {
+        if (limit < 1 || limit > 100) throw invalid("limit must be between 1 and 100");
+        return orders.page(user.role(), user.id(), status, before, limit);
     }
 
     /** Reading an order is limited to the people involved in it. */

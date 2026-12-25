@@ -39,6 +39,8 @@ app:
     max-radius-km: ${DISPATCH_MAX_RADIUS_KM:12}
     offer-ttl-seconds: ${OFFER_TTL_SECONDS:30}
     give-up-minutes: ${GIVE_UP_MINUTES:10}
+  refunds:
+    enabled: ${REFUNDS_ENABLED:true}
   rider:
     offline-after-seconds: 60
   llm:

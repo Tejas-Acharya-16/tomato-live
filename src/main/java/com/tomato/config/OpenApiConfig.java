@@ -48,17 +48,18 @@ public class OpenApiConfig {
                 var responses = operation.getResponses();
                 responses.addApiResponse("400", error("The request is not valid"));
                 responses.addApiResponse("401", error("Token, password or signature missing or wrong"));
-                if (RATE_LIMITED.contains(path)) responses.addApiResponse("429", error("Too many requests this minute"));
+                boolean post = operation == item.getPost();
+                if (post && RATE_LIMITED.contains(path)) responses.addApiResponse("429", error("Too many requests this minute"));
                 if (open) return;
                 responses.addApiResponse("403", error("Not allowed for this role"));
                 if (path.contains("{")) responses.addApiResponse("404", error("Does not exist, or belongs to somebody else"));
-                if (path.equals("/api/orders")) {
+                if (post && path.equals("/api/orders")) {
                     responses.addApiResponse("201", new ApiResponse().description("A new order")
                             .content(responses.get("200").getContent()));
                     responses.get("200").description("The order this Idempotency-Key already created");
                     responses.addApiResponse("422", error("This Idempotency-Key was used with a different body"));
                 }
-                if (path.contains("{") && item.getPost() != null && !path.endsWith("/location")) {
+                if (post && path.contains("{") && !path.endsWith("/location")) {
                     responses.addApiResponse("409", error("Not possible in the current state"));
                 }
             }));

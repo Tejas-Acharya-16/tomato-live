@@ -5,6 +5,7 @@ import com.tomato.order.Order;
 import com.tomato.order.OrderChanged;
 import com.tomato.order.OrderRepository;
 import com.tomato.order.OrderStatus;
+import com.tomato.payment.RefundService;
 import com.tomato.rider.LocationStore;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -40,13 +41,14 @@ public class DispatchService {
     private final int ttlSeconds;
     private final int giveUpMinutes;
     private final ApplicationEventPublisher events;
+    private final RefundService refunds;
 
     public DispatchService(JdbcClient db, TransactionTemplate tx, OrderRepository orders, LocationStore locations, SurgeQueue surge,
                            @Value("${app.dispatch.radius-km}") double radiusKm,
                            @Value("${app.dispatch.max-radius-km}") double maxRadiusKm,
                            @Value("${app.dispatch.offer-ttl-seconds}") int ttlSeconds,
                            @Value("${app.dispatch.give-up-minutes}") int giveUpMinutes,
-                           ApplicationEventPublisher events) {
+                           ApplicationEventPublisher events, RefundService refunds) {
         this.db = db;
         this.tx = tx;
         this.orders = orders;
@@ -57,6 +59,7 @@ public class DispatchService {
         this.ttlSeconds = ttlSeconds;
         this.giveUpMinutes = giveUpMinutes;
         this.events = events;
+        this.refunds = refunds;
     }
 
     /**
@@ -176,6 +179,7 @@ public class DispatchService {
     private void giveUp(Order order) {
         db.sql("UPDATE orders SET status = 'CANCELLED', updated_at = now() WHERE id = ?").param(order.id()).update();
         db.sql("DELETE FROM dispatch_jobs WHERE order_id = ?").param(order.id()).update();
+        if (order.paid()) refunds.owe(order);
         orders.addEvent(order.id(), OrderStatus.CANCELLED.name(), "no rider found in " + giveUpMinutes + " minutes");
         events.publishEvent(new OrderChanged(order.id(), null));
     }

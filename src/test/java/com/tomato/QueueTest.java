@@ -31,7 +31,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** What the queue does when things do not go smoothly. */
-@SpringBootTest(properties = {"app.dispatch.enabled=false"})
+@SpringBootTest(properties = {"app.dispatch.enabled=false", "app.refunds.enabled=false"})
 class QueueTest {
     @Autowired TestData data;
     @Autowired OfferService offers;
