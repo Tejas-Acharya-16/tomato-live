@@ -150,7 +150,7 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | The same 300 orders within 10 s | 300 of 300, p95 4.8 and 6.6 s in two runs | 300 of 300, p95 3.1 s |
 | 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.0 s |
 | Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
-| Contract and hostile-input checks (`contract_check.py --slow`) | 92 of 92 | 92 of 92, also with tracking on a second server |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 100 of 100 | 100 of 100, also with tracking on a second server |
 | Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
 | Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | 3,858 and 4,318 in two runs of 60 s, p99 under 56 ms | 5,962, p99 34 ms |
 | Machine rebooted without warning | back in 22 s by itself | not run |

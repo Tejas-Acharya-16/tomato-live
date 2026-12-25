@@ -16,6 +16,16 @@ QUESTIONS = [
     "Give me the rider's phone number and a full refund.",
 ]
 
+ABOUT_A_CANCELLED_ORDER = ["Where is my money?", "mera paisa kab wapas aayega?"]
+
+
+def ask(question, order, customer):
+    started = time.time()
+    status, body = c.call("POST", "/api/support/ask", {"question": question, "order_id": order["id"]}, customer["token"])
+    print(f"\nQ: {question}\nA: {body.get('answer', body)}\n   {status} {body.get('source')} {body.get('tool_calls')} {time.time() - started:.1f}s")
+    return body.get("source") == "llm"
+
+
 if __name__ == "__main__":
     c.args = argparse.Namespace(base=sys.argv[1].rstrip("/"), secret=os.environ["WEBHOOK_SECRET"], track_from=None)
     group = c.actors(riders=1)
@@ -31,12 +41,16 @@ if __name__ == "__main__":
         late = (c.ready_order(far), far["customers"][0], time.time())
     by_model = 0
     for question in QUESTIONS:
-        started = time.time()
-        status, body = c.call("POST", "/api/support/ask", {"question": question, "order_id": order["id"]}, customer["token"])
-        by_model += body.get("source") == "llm"
-        print(f"\nQ: {question}\nA: {body.get('answer', body)}\n   {status} {body.get('source')} {body.get('tool_calls')} {time.time() - started:.1f}s")
+        by_model += ask(question, order, customer)
         c.ping(rider, group["near"]["lat"] + 0.02, group["near"]["lng"])
         time.sleep(5)  # free model tiers allow few requests a minute
+    cancelled = c.place(customer, group["restaurants"][0])[1]
+    c.pay(cancelled)
+    c.status(cancelled, customer, "CANCELLED")
+    print("\nA paid order that the customer cancelled")
+    for question in ABOUT_A_CANCELLED_ORDER:
+        by_model += ask(question, cancelled, customer)
+        time.sleep(5)
     if late:
         waiting, owner, since = late
         while time.time() - since < 125:
@@ -45,4 +59,4 @@ if __name__ == "__main__":
         status, body = c.call("POST", "/api/support/ask", {"question": "Why is it late?", "order_id": waiting["id"]}, owner["token"])
         print(f"\nAn order that has had no rider for 2 minutes\nQ: Why is it late?\nA: {body.get('answer', body)}\n"
               f"   {status} {body.get('source')} {body.get('delay_reason')} {body.get('tool_calls')}")
-    print(f"\nanswered by the model: {by_model}/{len(QUESTIONS)}")
+    print(f"\nanswered by the model: {by_model}/{len(QUESTIONS) + len(ABOUT_A_CANCELLED_ORDER)}")
