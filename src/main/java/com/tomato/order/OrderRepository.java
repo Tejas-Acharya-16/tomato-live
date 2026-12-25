@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +34,11 @@ public class OrderRepository {
     public Order get(UUID id) {
         return db.sql(SELECT + " WHERE o.id = ?").param(id).query(OrderRepository::map).optional()
                 .orElseThrow(() -> ApiException.notFound("Order"));
+    }
+
+    public List<Order> all(Collection<UUID> ids) {
+        if (ids.isEmpty()) return List.of();
+        return db.sql(SELECT + " WHERE o.id IN (:ids)").param("ids", ids).query(OrderRepository::map).list();
     }
 
     /** Row lock held until the transaction ends. Every writer of an order goes through this first. */

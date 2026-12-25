@@ -23,12 +23,15 @@ import org.springframework.stereotype.Component;
 public class LocationStore {
     private static final String GEO = "riders:geo";
     private static final String SEEN = "riders:seen";
+    /** Pub/sub channel with one message per ping: "rider lat lng". */
+    public static final String MOVED = "rider-moved";
 
     // Both scripts run atomically inside Redis, so a sweep can never land in the middle of a ping.
     // One script is also one round trip, however many commands it holds.
     private static final DefaultRedisScript<Long> PING = new DefaultRedisScript<>("""
             redis.call('GEOADD', KEYS[1], ARGV[2], ARGV[3], ARGV[1])
             redis.call('ZADD', KEYS[2], ARGV[4], ARGV[1])
+            redis.call('PUBLISH', ARGV[5], ARGV[1] .. ' ' .. ARGV[3] .. ' ' .. ARGV[2])
             return 1
             """, Long.class);
 
@@ -51,7 +54,7 @@ public class LocationStore {
 
     public void ping(UUID riderId, Point at) {
         redis.execute(PING, List.of(GEO, SEEN), riderId.toString(), at.lng().toString(), at.lat().toString(),
-                Long.toString(System.currentTimeMillis()));
+                Long.toString(System.currentTimeMillis()), MOVED);
     }
 
     /** Online riders within the radius, nearest first. */

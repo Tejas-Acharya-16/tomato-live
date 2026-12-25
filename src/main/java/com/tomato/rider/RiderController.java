@@ -5,7 +5,6 @@ import com.tomato.auth.Role;
 import com.tomato.common.Point;
 import com.tomato.dispatch.OfferService;
 import com.tomato.order.OrderController;
-import com.tomato.tracking.TrackingHub;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -27,13 +26,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class RiderController {
     private final LocationStore locations;
     private final OfferService offers;
-    private final TrackingHub tracking;
     private final OrderController orderViews;
 
-    public RiderController(LocationStore locations, OfferService offers, TrackingHub tracking, OrderController orderViews) {
+    public RiderController(LocationStore locations, OfferService offers, OrderController orderViews) {
         this.locations = locations;
         this.offers = offers;
-        this.tracking = tracking;
         this.orderViews = orderViews;
     }
 
@@ -43,7 +40,6 @@ public class RiderController {
                                  @PathVariable UUID id, @Valid @RequestBody Point at) {
         self(user, id);
         locations.ping(id, at);
-        tracking.riderMoved(id, at);
         return Map.of("online", true);
     }
 

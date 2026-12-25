@@ -2,13 +2,13 @@ package com.tomato.tracking;
 
 import com.tomato.common.Point;
 import com.tomato.order.Order;
-import com.tomato.order.OrderChanged;
 import com.tomato.order.OrderRepository;
 import com.tomato.rider.LocationStore;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -20,8 +20,6 @@ import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -46,6 +44,11 @@ public class TrackingHub {
         boolean isWaitingFor(UUID riderId) {
             Order o = order;
             return o != null && riderId.equals(o.riderId()) && !o.status().isFinal();
+        }
+
+        boolean missed(Order now) {
+            Order o = order;
+            return o == null || o.status() != now.status() || !Objects.equals(o.riderId(), now.riderId());
         }
     }
 
@@ -81,10 +84,8 @@ public class TrackingHub {
         return emitter;
     }
 
-    /** Runs only after the change is committed, so clients never see a state that rolled back. */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void orderChanged(OrderChanged change) {
-        push(change.orderId(), channel -> sendStatus(change.orderId(), channel, channel.emitters));
+    public void orderChanged(UUID orderId) {
+        push(orderId, channel -> sendStatus(orderId, channel, channel.emitters));
     }
 
     public void riderMoved(UUID riderId, Point at) {
@@ -187,6 +188,15 @@ public class TrackingHub {
         watchedByRider.forEach((riderId, watched) -> new HashSet<>(watched).forEach(orderId -> {
             if (!channels.containsKey(orderId)) forget(riderId, orderId);
         }));
+    }
+
+    /** A message can get lost while a server reconnects to Redis. One query finds every order that moved on without us. */
+    @Scheduled(fixedDelay = 5_000)
+    void catchUp() {
+        for (Order now : orders.all(channels.keySet())) {
+            Channel channel = channels.get(now.id());
+            if (channel != null && channel.missed(now)) orderChanged(now.id());
+        }
     }
 
     /** Without this a restart waits 30 s for streams that never end. Browsers reconnect by themselves. */
