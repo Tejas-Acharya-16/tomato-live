@@ -106,19 +106,18 @@ Every push also runs the tests and `contract_check.py` on GitHub, with two serve
 | What | Live link | Local machine |
 |---|---|---|
 | Orders assigned (`simulate.py`, 100 moving riders, 300 orders over 120 s) | 300 of 300 | 300 of 300 |
-| Food ready to first offer, same run, read from the database (`latency.sql`) | p50 0.15 s, p95 0.29 s | p50 0.15 s, p95 0.30 s |
-| Food ready to rider accepted, seen by the test riders | p50 0.8 to 0.9 s, p95 1.4 to 5.7 s | p50 0.8 s, p95 1.2 s |
-| The same 300 orders within 10 s | 300 of 300, p95 4.8 s | 300 of 300, p95 3.3 s |
-| 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.2 s |
+| Food ready to first offer, same run, read from the database (`latency.sql`) | p50 0.01 s, p95 0.01 s | p50 under 0.01 s, p95 0.01 s |
+| Food ready to rider accepted, seen by the test riders | p50 0.8 to 0.9 s, p95 1.2 s | p50 0.7 s, p95 1.0 s |
+| The same 300 orders within 10 s | 300 of 300, p95 4.8 and 6.6 s in two runs | 300 of 300, p95 3.1 s |
+| 1,000 orders, 300 riders, 120 s | not run | 1,000 of 1,000, p95 1.0 s |
 | Double assignments, capacity violations, errors in all of these runs | 0 | 0 |
-| Contract and hostile-input checks (`contract_check.py --slow`) | 85 of 85 | 85 of 85 |
+| Contract and hostile-input checks (`contract_check.py --slow`) | 86 of 86 | 86 of 86, also with tracking on a second server |
 | Same load, one of two servers killed and Redis wiped halfway | not run | 300 of 300, 0 violations |
 | Location pings per second (`PingLoad.java`, 64 clients on the same 2 cores) | not run | 3,000 to 3,600, p99 under 90 ms |
 | Machine rebooted without warning | back in 22 s by itself | not run |
 
-Simulated riders look for offers once a second and accept at once. The live runs came from Azure Cloud Shell.
-Their p95 moved between 1.4 and 5.7 s while the offers themselves went out within 0.3 s in every one of those
-minutes, so the difference lies between the offer and the rider's answer, not in the dispatch queue.
+Simulated riders look for offers once a second and accept at once, so most of the time to "accepted" is theirs.
+In the 10-second burst there are more orders than free places for a while, and orders wait for a rider to finish.
 
 ## What hostile testing broke, and the fix
 
@@ -140,16 +139,23 @@ minutes, so the difference lies between the offer and the rider's answer, not in
 | "Why is it taking so long?" sometimes got the template although the AI was up | The model read the three tools one at a time and had no turn left to answer | One more turn; `theModelMayReadEveryToolOneAtATime` fails without it |
 | With two servers, a customer on one missed every change made on the other | Streams live in one server's memory | Changes and pings go through Redis pub/sub; a lost message is made up for within 5 s |
 | With that, a server no longer started while Redis was down | Subscribing was part of starting | It subscribes when Redis answers |
+| A ready order waited up to 0.3 s for its first offer | Workers slept between two looks at an empty queue | The commit wakes a worker; p95 went from 0.29 s to 0.01 s |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |
 
 ## AI usage log
 
-| Date | Tool | What it did | What I did |
-|---|---|---|---|
-| 24 Dec | Claude | Designed the schema and wrote the first version of the code, tests and docs | (fill in) |
-| 25 Dec | Claude | Wrote the hostile checks, found the problems in the table above and fixed them | (fill in) |
-| 25 Dec | Claude | Built the demo page, its helper endpoints and the Azure deploy script | (fill in) |
-| 25 Dec | Claude | Wrote the batching and AI conversation tests, relaxed an over-strict check on AI answers, isolated the tests | (fill in) |
-| 25 Dec | Claude | Found that Gemini refuses calls from the Hong Kong region, moved the deployment to India, re-ran all checks | (fill in) |
-| 25 Dec | Claude | Reviewed the code against the brief again, stopped servers and databases under load, fixed what broke, rebuilt the demo page | (fill in) |
-| 25 Dec | Claude | Read the brief as an outside tester would, documented every endpoint in `/docs`, fixed the test hooks and the SSE format, wrote the curl tour | (fill in) |
+Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one long conversation that I directed.
+
+| Date | What Claude did |
+|---|---|
+| 24 Dec | Designed the schema and wrote the first version of the code, tests and docs |
+| 25 Dec | Wrote the hostile checks, found the problems in the table above and fixed them |
+| 25 Dec | Built the demo page, its helper endpoints and the Azure deploy script |
+| 25 Dec | Wrote the batching and AI conversation tests, relaxed an over-strict check on AI answers, isolated the tests |
+| 25 Dec | Found that Gemini refuses calls from the Hong Kong region, moved the deployment to India, re-ran all checks |
+| 25 Dec | Reviewed the code against the brief again, stopped servers and databases under load, fixed what broke, rebuilt the demo page |
+| 25 Dec | Read the brief as an outside tester would, documented every endpoint in `/docs`, fixed the test hooks and the SSE format, wrote the curl tour |
+| 25 Dec | Made tracking work across servers, woke the workers on commit, added the 3-hourly check of the live link |
+
+My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
+asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
