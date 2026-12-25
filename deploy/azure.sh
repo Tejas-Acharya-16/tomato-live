@@ -53,7 +53,10 @@ else
   az vm user update -g "$group" -n "$vm" -u "$user" --ssh-key-value "$(cat ~/.ssh/id_rsa.pub)" -o none
 fi
 
-read -r ip host < <(az vm show -d -g "$group" -n "$vm" --query "{a:publicIps,b:fqdns}" -o tsv)
+# Asked one at a time: the column order of a combined query is not something to rely on.
+ip=$(az vm show -d -g "$group" -n "$vm" --query publicIps -o tsv)
+host=$(az vm show -d -g "$group" -n "$vm" --query fqdns -o tsv)
+[ -n "$host" ] || { echo "The server has no DNS name. Delete it with: az group delete -n $group"; exit 1; }
 echo "Server: $ip ($host). Deploying; the first build takes several minutes."
 
 connect=(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$user@$ip")
