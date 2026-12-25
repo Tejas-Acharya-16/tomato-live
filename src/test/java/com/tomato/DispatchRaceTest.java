@@ -3,10 +3,15 @@ package com.tomato;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.tomato.auth.AuthUser;
+import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
 import com.tomato.dispatch.DispatchService;
 import com.tomato.dispatch.OfferService;
+import com.tomato.order.OrderRepository;
+import com.tomato.order.OrderService;
+import com.tomato.order.OrderStatus;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -24,6 +29,8 @@ class DispatchRaceTest {
     @Autowired TestData data;
     @Autowired OfferService offers;
     @Autowired DispatchService dispatch;
+    @Autowired OrderService orders;
+    @Autowired OrderRepository stored;
     @Autowired JdbcClient db;
 
     // Far from any other data in a shared dev database.
@@ -52,6 +59,10 @@ class DispatchRaceTest {
                     });
                 }
                 for (var f : pool.invokeAll(work)) f.get(); // surface deadlocks
+                assertEquals(0, data.count("""
+                        SELECT count(*) FROM riders r WHERE r.capacity < r.active_orders
+                          + (SELECT count(*) FROM offers f WHERE f.rider_id = r.user_id AND f.status = 'PENDING' AND f.expires_at > clock_timestamp())
+                        """), "nobody is asked for more than they can carry");
                 // Every open offer is accepted twice at the same moment.
                 List<Callable<Void>> accepts = new ArrayList<>();
                 for (UUID rider : riders) {
@@ -79,6 +90,44 @@ class DispatchRaceTest {
         assertEquals(40, data.count("""
                 SELECT sum(active_orders) FROM riders
                  WHERE user_id IN (SELECT rider_id FROM orders WHERE restaurant_id = ?)""", restaurant));
+    }
+
+    /** The two can come in either order. What must not remain is a rider who is on the way to a cancelled order. */
+    @Test
+    void acceptingAndCancellingAtTheSameMomentLeavesNoRiderBehind() {
+        UUID restaurant = data.restaurant(here);
+        UUID rider = data.rider(here, 1);
+        for (int i = 0; i < 40; i++) {
+            UUID order = data.readyOrder(restaurant, here);
+            data.runQueue();
+            var offer = offers.pendingFor(rider).get(0);
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                pool.submit(() -> offers.accept(rider, offer.offerId()));
+                pool.submit(() -> orders.changeStatus(new AuthUser(restaurant, Role.RESTAURANT), order, OrderStatus.CANCELLED));
+            }
+            data.runQueue();
+            assertEquals(OrderStatus.CANCELLED, stored.get(order).status());
+            assertEquals(0, data.count("SELECT active_orders FROM riders WHERE user_id = ?", rider), "round " + i);
+        }
+    }
+
+    @Test
+    void acceptIsRefusedForAStrangerAndForAFullRider() {
+        UUID rider = data.rider(here, 1);
+        UUID restaurant = data.restaurant(here);
+        data.readyOrder(restaurant, here);
+        data.runQueue();
+        var offer = offers.pendingFor(rider).get(0);
+        UUID stranger = data.rider(here, 1);
+        assertEquals("NOT_FOUND", assertThrows(ApiException.class, () -> offers.accept(stranger, offer.offerId())).code);
+        offers.accept(rider, offer.offerId());
+
+        // Dispatch never makes a second offer to a full rider. If it did, accepting must still refuse.
+        UUID second = data.readyOrder(restaurant, here);
+        UUID wrongOffer = UUID.randomUUID();
+        db.sql("INSERT INTO offers(id, order_id, rider_id, status, expires_at) VALUES (?,?,?,'PENDING', now() + interval '30 seconds')")
+                .params(wrongOffer, second, rider).update();
+        assertEquals("AT_CAPACITY", assertThrows(ApiException.class, () -> offers.accept(rider, wrongOffer)).code);
     }
 
     @Test

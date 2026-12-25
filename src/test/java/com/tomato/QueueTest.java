@@ -78,20 +78,31 @@ class QueueTest {
         data.runQueue(); // both have been tried and are waiting now
         deliver(first, rider);
 
-        CountDownLatch held = new CountDownLatch(1);
-        Thread otherWorker = Thread.ofVirtual().start(() -> tx.executeWithoutResult(status -> {
-            db.sql("SELECT order_id FROM dispatch_jobs WHERE order_id = ? FOR UPDATE").param(oldest).query(UUID.class).single();
-            held.countDown();
-            try {
-                Thread.sleep(400);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }));
-        held.await();
+        Thread otherWorker = whileAnotherWorkerHolds(oldest, () -> { });
         assertTrue(dispatch.runOne());
         otherWorker.join();
         assertEquals(List.of(oldest), offered(rider));
+    }
+
+    /** The other worker finds a rider for it while we wait. Then the freed rider is for the next order. */
+    @Test
+    void theNextOrderIsOfferedWhenTheOldestHasJustGoneToSomebodyElse() throws Exception {
+        UUID restaurant = data.restaurant(kitchen);
+        UUID rider = data.rider(kitchen, 1);
+        UUID first = assignedOrder(restaurant, rider);
+        UUID oldest = data.readyOrder(restaurant, kitchen);
+        UUID next = data.readyOrder(restaurant, kitchen);
+        data.runQueue();
+        UUID somebodyElse = data.rider(north(kitchen, 200), 1);
+        deliver(first, rider);
+
+        Thread otherWorker = whileAnotherWorkerHolds(oldest, () ->
+                db.sql("INSERT INTO offers(id, order_id, rider_id, status, expires_at) VALUES (?,?,?,'PENDING', now() + interval '30 seconds')")
+                        .params(UUID.randomUUID(), oldest, somebodyElse).update());
+        assertTrue(dispatch.runOne());
+        otherWorker.join();
+        assertEquals(List.of(oldest), offered(somebodyElse));
+        assertEquals(List.of(next), offered(rider));
     }
 
     @Test
@@ -105,6 +116,16 @@ class QueueTest {
         assertThrows(IllegalStateException.class, dispatch::runOne);
         while (dispatch.runOne()) { }
         assertEquals(List.of(healthy), offered(rider));
+    }
+
+    @Test
+    void aWrongCounterDoesNotStopDispatchForEverybody() {
+        UUID rider = data.rider(kitchen, 1);
+        db.sql("INSERT INTO freed_slots(rider_id) VALUES (?)").param(rider).update(); // but this rider carries nothing
+        UUID order = data.readyOrder(data.restaurant(kitchen), kitchen);
+        data.runQueue();
+        assertEquals(0, activeOrders(rider));
+        assertEquals(List.of(order), offered(rider));
     }
 
     @Test
@@ -137,6 +158,23 @@ class QueueTest {
         db.sql("UPDATE dispatch_jobs SET enqueued_at = clock_timestamp() - interval '11 minutes' WHERE order_id = ?").param(order).update();
         data.runQueue();
         assertEquals(OrderStatus.CANCELLED, stored.get(order).status());
+    }
+
+    /** Returns once the other worker has the lock. It keeps it for 400 ms, and commits what it did. */
+    private Thread whileAnotherWorkerHolds(UUID order, Runnable whatItDoes) throws InterruptedException {
+        CountDownLatch held = new CountDownLatch(1);
+        Thread otherWorker = Thread.ofVirtual().start(() -> tx.executeWithoutResult(status -> {
+            db.sql("SELECT order_id FROM dispatch_jobs WHERE order_id = ? FOR UPDATE").param(order).query(UUID.class).single();
+            whatItDoes.run();
+            held.countDown();
+            try {
+                Thread.sleep(400);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }));
+        held.await();
+        return otherWorker;
     }
 
     private UUID assignedOrder(UUID restaurant, UUID rider) {

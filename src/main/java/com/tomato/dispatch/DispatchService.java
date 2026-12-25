@@ -98,7 +98,8 @@ public class DispatchService {
                 .query(UUID.class).optional();
         if (rider.isEmpty()) return false;
         Optional<UUID> waiting = lockLongestWaitingNear(rider.get());
-        db.sql("UPDATE riders SET active_orders = active_orders - 1 WHERE user_id = ?").param(rider.get()).update();
+        // GREATEST: if a counter were ever wrong, failing here again and again would stop dispatch for everybody.
+        db.sql("UPDATE riders SET active_orders = GREATEST(active_orders - 1, 0) WHERE user_id = ?").param(rider.get()).update();
         waiting.ifPresent(orderId -> offerTo(orderId, rider.get()));
         return true;
     }
