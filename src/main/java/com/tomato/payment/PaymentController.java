@@ -6,6 +6,10 @@ import com.tomato.common.ApiException;
 import com.tomato.order.Order;
 import com.tomato.order.OrderChanged;
 import com.tomato.order.OrderRepository;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -22,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@Tag(name = "Payments")
 public class PaymentController {
     private final String secret;
     private final ObjectMapper json;
@@ -40,6 +45,13 @@ public class PaymentController {
         this.events = events;
     }
 
+    @Operation(summary = "Signed payment event", description = """
+            `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`. A wrong signature, or one
+            older than 5 minutes, is 401. An event id that was already processed is accepted and changes nothing.""",
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(content = @Content(
+                    mediaType = "application/json", schema = @Schema(type = "object", example = """
+                    {"id": "evt_1", "type": "payment.succeeded",
+                     "data": {"order_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "amount": 180}}"""))))
     // byte[] and not a parsed object: the signature covers the exact bytes that were sent.
     @PostMapping("/api/payments/webhook")
     public Map<String, Object> webhook(@RequestHeader(value = "X-Signature", required = false) String signature,

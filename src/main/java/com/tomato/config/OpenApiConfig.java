@@ -5,8 +5,16 @@ import io.swagger.v3.core.jackson.ModelResolver;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import java.util.List;
+import java.util.Map;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -18,11 +26,51 @@ public class OpenApiConfig {
         return new ModelResolver(mapper);
     }
 
+    /** Every endpoint fails in the same format, so the errors are described once, here. */
+    @Bean
+    OpenApiCustomizer errors() {
+        return api -> {
+            api.getComponents().addSchemas("Error", new ObjectSchema().example(Map.of("error",
+                    Map.of("code", "INVALID_TRANSITION", "message", "Cannot move from PLACED to READY"))));
+            api.getPaths().forEach((path, item) -> item.readOperations().forEach(operation -> {
+                if (!path.startsWith("/api/")) return;
+                boolean open = path.startsWith("/api/auth/") || path.startsWith("/api/eval/") || path.endsWith("/webhook");
+                if (open) operation.setSecurity(List.of());
+                var responses = operation.getResponses();
+                responses.addApiResponse("400", error("The request is not valid"));
+                responses.addApiResponse("401", error("Token, password or signature missing or wrong"));
+                if (open) return;
+                responses.addApiResponse("403", error("Not allowed for this role"));
+                if (path.contains("{")) responses.addApiResponse("404", error("Does not exist, or belongs to somebody else"));
+                if (path.equals("/api/orders")) {
+                    responses.addApiResponse("201", new ApiResponse().description("A new order")
+                            .content(responses.get("200").getContent()));
+                    responses.get("200").description("The order this Idempotency-Key already created");
+                    responses.addApiResponse("422", error("This Idempotency-Key was used with a different body"));
+                }
+                if (path.contains("{") && item.getPost() != null && !path.endsWith("/location")) {
+                    responses.addApiResponse("409", error("Not possible in the current state"));
+                }
+            }));
+        };
+    }
+
+    private static ApiResponse error(String meaning) {
+        return new ApiResponse().description(meaning).content(new Content().addMediaType("application/json",
+                new MediaType().schema(new Schema<>().$ref("#/components/schemas/Error"))));
+    }
+
     @Bean
     OpenAPI openApi() {
         return new OpenAPI()
                 .info(new Info().title("Tomato Live").version("1.0")
-                        .description("Order dispatch and live tracking. Get a token from /api/auth/login."))
+                        .description("""
+                                Order dispatch and live tracking for food delivery.
+
+                                Get a token from `/api/auth/login`, press Authorize, and paste it. One order goes:
+                                place it, pay it (webhook), ACCEPTED and READY by the restaurant, an offer appears for
+                                the nearest rider, the rider accepts, PICKED_UP, DELIVERED.
+                                Errors always look like `{"error":{"code":"...","message":"..."}}`."""))
                 .components(new Components().addSecuritySchemes("bearer",
                         new SecurityScheme().type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")))
                 .addSecurityItem(new SecurityRequirement().addList("bearer"));

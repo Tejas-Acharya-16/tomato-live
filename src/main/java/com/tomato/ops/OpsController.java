@@ -8,7 +8,9 @@ import com.tomato.order.Order;
 import com.tomato.order.OrderController;
 import com.tomato.order.OrderRepository;
 import com.tomato.support.DelayClassifier;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** For the operations team. Every call needs an admin token. */
 @RestController
+@Tag(name = "Operations (admin)")
 @RequestMapping("/api/ops")
 public class OpsController {
     public record OpsDelay(UUID orderId, String status, String reason, long minutesInStage) {}
@@ -37,14 +40,14 @@ public class OpsController {
         this.orderViews = orderViews;
     }
 
-    /** Demand against supply right now. */
+    @Operation(summary = "Waiting orders against online riders", description = "From 5 waiting orders `surge` is true and riders batch over a longer detour.")
     @GetMapping("/surge")
     SurgeQueue.State surge(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user) {
         user.require(Role.ADMIN);
         return queue.state();
     }
 
-    /** Why open orders are late. */
+    @Operation(summary = "Late orders, each with a reason code")
     @GetMapping("/delays")
     List<OpsDelay> delays(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user) {
         user.require(Role.ADMIN);
@@ -60,7 +63,7 @@ public class OpsController {
                 .toList();
     }
 
-    /** Takes a ready order away from a rider who accepted it but never came, and finds another rider. */
+    @Operation(summary = "Take a ready order away from a rider who never came, and find another")
     @PostMapping("/orders/{id}/reassign")
     OrderController.View reassign(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user, @PathVariable UUID id) {
         user.require(Role.ADMIN);

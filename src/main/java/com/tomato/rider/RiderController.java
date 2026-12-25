@@ -6,7 +6,9 @@ import com.tomato.common.Point;
 import com.tomato.dispatch.OfferService;
 import com.tomato.order.OrderController;
 import com.tomato.tracking.TrackingHub;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
+@Tag(name = "Riders")
 @RequestMapping("/api/riders/{id}")
 public class RiderController {
     private final LocationStore locations;
@@ -34,6 +37,7 @@ public class RiderController {
         this.orderViews = orderViews;
     }
 
+    @Operation(summary = "Report the rider's position", description = "Send it every 5 seconds. After 60 silent seconds the rider is offline.")
     @PostMapping("/location")
     Map<String, Object> location(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                                  @PathVariable UUID id, @Valid @RequestBody Point at) {
@@ -43,6 +47,7 @@ public class RiderController {
         return Map.of("online", true);
     }
 
+    @Operation(summary = "Open offers for this rider", description = "An offer is open for 30 seconds, then the next rider is asked.")
     @GetMapping("/offers")
     Map<String, List<OfferService.Offer>> offers(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                                                  @PathVariable UUID id) {
@@ -50,6 +55,7 @@ public class RiderController {
         return Map.of("offers", offers.pendingFor(id));
     }
 
+    @Operation(summary = "Accept an offer", description = "Repeating it is harmless. 409 OFFER_EXPIRED after the 30 seconds.")
     @PostMapping("/offers/{offerId}/accept")
     OrderController.View accept(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                                 @PathVariable UUID id, @PathVariable UUID offerId) {
