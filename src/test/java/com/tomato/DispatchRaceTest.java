@@ -34,7 +34,7 @@ class DispatchRaceTest {
     @Autowired JdbcClient db;
 
     // Far from any other data in a shared dev database.
-    private final Point here = new Point(-40.0 + Math.random(), 100.0 + Math.random());
+    private final Point here = TestData.somewhere();
 
     @BeforeEach
     void emptyTheQueue() {

@@ -22,6 +22,7 @@ import com.tomato.rider.LocationStore;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +45,7 @@ class QueueTest {
     @Autowired TransactionTemplate tx;
     @MockitoSpyBean LocationStore locations;
 
-    private final Point kitchen = new Point(-30.0 + Math.random(), 20.0 + Math.random());
+    private final Point kitchen = TestData.somewhere();
 
     @BeforeEach
     void emptyTheQueue() {
@@ -192,7 +193,7 @@ class QueueTest {
                 Thread.currentThread().interrupt();
             }
         }));
-        held.await();
+        assertTrue(held.await(10, TimeUnit.SECONDS), "the other worker never got the lock");
         return otherWorker;
     }
 

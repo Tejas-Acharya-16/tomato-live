@@ -10,12 +10,15 @@ import com.tomato.order.OrderStatus;
 import com.tomato.rider.LocationStore;
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
 /** Riders and ready orders for the dispatch tests, which run the worker by hand. */
 @Component
 class TestData {
+    private static final AtomicInteger places = new AtomicInteger();
+    private static final double LNG = Math.random() * 180;
     private final UserService users;
     private final OrderService orders;
     private final LocationStore locations;
@@ -28,6 +31,14 @@ class TestData {
         this.locations = locations;
         this.dispatch = dispatch;
         this.db = db;
+    }
+
+    /**
+     * A place more than 100 km from every other place of this run. Random places were now and then so close that
+     * a rider of one test was offered an order of another.
+     */
+    static Point somewhere() {
+        return new Point(-60.0 + places.getAndIncrement(), LNG);
     }
 
     /** Work left behind by an earlier run could be near enough to take one of our riders. */

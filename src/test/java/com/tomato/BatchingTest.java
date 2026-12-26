@@ -19,7 +19,7 @@ class BatchingTest {
     @Autowired OfferService offers;
     @Autowired JdbcClient db;
 
-    private final Point kitchen = new Point(-50.0 + Math.random(), 60.0 + Math.random());
+    private final Point kitchen = TestData.somewhere();
     private final Point firstDrop = north(kitchen, 2000);
 
     @BeforeEach

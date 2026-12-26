@@ -85,9 +85,21 @@ class Stream:
         return None
 
 
+used = []
+
+
+def somewhere():
+    """Every group gets its own patch of the map, at least 50 km from the others, so that riders of an earlier
+    check are out of range. Without the distance, two of 40 random places were close in every tenth run."""
+    while True:
+        spot = {"lat": round(random.uniform(9, 29), 4), "lng": round(random.uniform(70, 86), 4)}
+        if all(abs(spot["lat"] - u["lat"]) > .5 or abs(spot["lng"] - u["lng"]) > .5 for u in used):
+            used.append(spot)
+            return spot
+
+
 def actors(riders=0, restaurants=1, customers=1, near=None, capacity=2):
-    # Every group gets its own patch of the map, so riders from earlier checks are out of range.
-    near = near or {"lat": round(random.uniform(9, 29), 4), "lng": round(random.uniform(70, 86), 4)}
+    near = near or somewhere()
     s, b = call("POST", "/api/eval/actors",
                 {"riders": riders, "restaurants": restaurants, "customers": customers, "near": near,
                  "rider_capacity": capacity})
