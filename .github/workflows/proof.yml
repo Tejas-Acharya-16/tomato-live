@@ -1,0 +1,35 @@
+# Slow experiments, started by hand: Actions > proof > Run workflow. The results are in the logs and in docs/proof.md.
+name: proof
+on: workflow_dispatch
+jobs:
+  # The same rush with the locks removed, the database rules dropped, and both.
+  locks:
+    runs-on: ubuntu-latest
+    services: &databases
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_DB: tomato, POSTGRES_PASSWORD: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - run: python3 scripts/proof/remove_locks.py --rounds 3 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+  # Every safety rule removed on its own. A test must notice each time.
+  rules:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { part: [1, 2, 3, 4] }
+    services: *databases
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - run: python3 scripts/proof/remove_rules.py --part ${{ matrix.part }}/4 | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
