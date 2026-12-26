@@ -46,7 +46,7 @@ def main():
     for role, token in (("customer", customer["token"]), ("restaurant", kitchen["token"]), ("rider", rider["token"]), ("admin", admin)):
         out = subprocess.run(["st", "--config-file", str(config), "run", args.base + "/openapi.json", "-H", "Authorization: Bearer " + token,
                               "--checks", "all", "--exclude-checks", SKIPPED, "--max-examples", str(args.examples), "--continue-on-failure", "--no-color"],
-                             capture_output=True, text=True).stdout
+                             capture_output=True, text=True, cwd=config.parent).stdout  # it leaves a cache behind
         sent = re.search(r"([\d,]+) generated", out)
         if not sent:
             sys.exit(f"Schemathesis did not run:\n{out[-3000:]}")
