@@ -42,7 +42,7 @@ public class PaymentController {
                      "data": {"order_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "amount": 180}}"""))))
     // byte[] and not a parsed object: the signature covers the exact bytes that were sent.
     @PostMapping("/api/payments/webhook")
-    public Map<String, Object> webhook(@RequestHeader(value = "X-Signature", required = false) String signature,
+    public Map<String, Boolean> webhook(@RequestHeader(value = "X-Signature", required = false) String signature,
                                        @RequestBody byte[] rawBody) {
         if (secret.isBlank()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "NOT_CONFIGURED", "Webhook secret is not set");

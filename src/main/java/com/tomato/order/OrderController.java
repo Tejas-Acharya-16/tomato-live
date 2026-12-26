@@ -34,10 +34,10 @@ public class OrderController {
     /** One line of the list. The rider's position and the ETA are only in the single order. */
     @Schema(name = "OrderLine")
     public record Row(UUID id, OrderStatus status, BigDecimal total, boolean paid, UUID restaurantId, UUID customerId,
-                      UUID riderId, Instant createdAt) {}
+                      @Schema(nullable = true) UUID riderId, Instant createdAt) {}
 
     @Schema(name = "OrderPage")
-    public record Page(List<Row> orders, @Schema(description = "Pass it as `before` to get the next page; null on the last page") UUID next) {}
+    public record Page(List<Row> orders, @Schema(nullable = true, description = "Pass it as `before` to get the next page; null on the last page") UUID next) {}
 
     private final OrderService service;
     private final OrderViews views;
@@ -51,7 +51,8 @@ public class OrderController {
             + " same Idempotency-Key returns the same order with 200; the same key with another body is 422.")
     @PostMapping
     ResponseEntity<OrderViews.View> create(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
-                                           @Parameter(required = true, description = "1-200 characters; reuse it when retrying")
+                                           @Parameter(required = true, description = "Reuse it when retrying",
+                                                   schema = @Schema(type = "string", minLength = 1, maxLength = 200))
                                            @RequestHeader(value = "Idempotency-Key", required = false) String key,
                                            @Valid @RequestBody OrderService.NewOrder body) {
         var created = service.create(user, key, body);
@@ -72,8 +73,9 @@ public class OrderController {
     @GetMapping
     Page list(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
               @RequestParam(required = false) OrderStatus status,
-              @Parameter(description = "`next` of the page before") @RequestParam(required = false) UUID before,
-              @Parameter(description = "1-100") @RequestParam(defaultValue = "20") int limit) {
+              @Parameter(description = "`next` of the page before", allowEmptyValue = true) @RequestParam(required = false) UUID before,
+              @Parameter(schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "20"))
+              @RequestParam(defaultValue = "20") int limit) {
         List<Row> rows = service.list(user, status, before, limit).stream()
                 .map(o -> new Row(o.id(), o.status(), o.total(), o.paid(), o.restaurantId(), o.customerId(), o.riderId(), o.createdAt()))
                 .toList();

@@ -3,6 +3,7 @@ package com.tomato.auth;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -21,11 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Accounts")
 @RequestMapping("/api/auth")
 public class AuthController {
-    public record Register(@NotNull Role role, @NotBlank @Size(max = 100) String name,
-                           @NotBlank @Email @Size(max = 254) String email,
+    public record Register(@NotNull Role role, @NotBlank @Size(min = 1, max = 100) String name,
+                           @Schema(format = "email") @NotBlank @Email @Size(max = 254) String email,
                            @NotBlank @Size(min = 8, max = 72) String password, @Valid Point location) {}
 
-    public record Login(@NotBlank String email, @NotBlank String password) {}
+    public record Login(@NotBlank @Size(min = 1) String email, @NotBlank @Size(min = 1) String password) {}
 
     public record Session(UUID id, Role role, String token) {}
 

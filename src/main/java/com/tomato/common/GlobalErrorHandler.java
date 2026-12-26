@@ -98,7 +98,9 @@ public class GlobalErrorHandler {
         // Spring's own errors (404, 405, 415) keep their status; anything else is our bug.
         if (e instanceof ErrorResponse er) {
             HttpStatus status = HttpStatus.valueOf(er.getStatusCode().value());
-            return reply(status, status.name(), status.getReasonPhrase());
+            // Its headers matter: Allow names the methods that would work, Accept the types that can be read.
+            return ResponseEntity.status(status).headers(er.getHeaders()).contentType(MediaType.APPLICATION_JSON)
+                    .body(body(status.name(), status.getReasonPhrase()));
         }
         log.error("Unhandled error", e);
         return reply(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL", "Something went wrong");

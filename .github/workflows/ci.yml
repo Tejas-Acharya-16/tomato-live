@@ -22,6 +22,7 @@ jobs:
         env:
           EVAL_ENABLED: "true"
           WEBHOOK_SECRET: ci-only-value
+          DEMO_PASSWORD: ci-only-value
         run: |
           export JWT_SECRET=$(openssl rand -hex 32)
           java -jar target/tomato-live.jar > app.log 2>&1 &
@@ -37,6 +38,10 @@ jobs:
           for i in $(seq 1 30); do curl -fs localhost:8000/health && break; sleep 1; done
           (sleep 25; kill -9 $second) &
           python3 scripts/simulate.py --riders 40 --orders 100 --seconds 40 http://localhost:8000
+          # Thousands of requests invented by a tool that knows only the API description.
+          pipx install schemathesis==4.36.5
+          python3 scripts/fuzz.py http://localhost:8080 --examples 200 || { tail -50 app.log; exit 1; }
+          ! grep "Unhandled error" app.log
 
   # What a stranger does with a fresh clone: the commands of the README, nothing else.
   quick-start:

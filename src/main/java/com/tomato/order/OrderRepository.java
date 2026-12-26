@@ -3,6 +3,7 @@ package com.tomato.order;
 import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
 import com.tomato.common.Point;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 public class OrderRepository {
-    public record Event(String status, String note, Instant at) {}
+    public record Event(String status, @Schema(nullable = true) String note, Instant at) {}
 
     private static final String SELECT = """
             SELECT o.*, r.lat AS pickup_lat, r.lng AS pickup_lng

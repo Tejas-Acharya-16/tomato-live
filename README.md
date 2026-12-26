@@ -21,6 +21,7 @@ PostgreSQL and Redis.
 | Every rule has a test that guards it | [`remove_rules.py`](scripts/proof/remove_rules.py) takes 25 rules out of the code, one at a time | 25 of 25 caught by the test that belongs to it |
 | Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 43 ms |
 | Success does not take it down | [5,000 customers](scripts/proof/viewers.py) want to watch their order at once, 1,000 more than fit into 4 GB | 4,000 watch, all 28,000 positions arrive, 1,000 get a clear 503, no other request fails |
+| No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 23,130 requests, no 500 and no answer that differs from the description |
 | The tests can be trusted | [All 45 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
 | A server may die at any moment | One of the two live servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
 | A deploy goes unnoticed | The live link called without a pause while both servers were replaced ([`watch_deploy.sh`](scripts/watch_deploy.sh)) | 1,049 requests, 0 failed |
@@ -88,6 +89,7 @@ curl localhost:8080/health
 | See one order from payment to doorstep with nothing but curl | `WEBHOOK_SECRET=... bash scripts/tour.sh http://localhost:8080` |
 | Run the 45 tests | `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify` |
 | Check the contract and hostile input, 111 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
+| Let a tool invent thousands of requests | `pip install schemathesis && DEMO_PASSWORD=... python3 scripts/fuzz.py http://localhost:8080` |
 | Put on load: 100 moving riders, 300 orders | `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080` |
 | Send riders who ignore offers, accept too late or steal | `WEBHOOK_SECRET=... python3 scripts/odd_riders.py http://localhost:8080` |
 | Audit the database afterwards | `docker compose exec -T postgres psql -U postgres tomato < scripts/audit.sql` |
@@ -96,7 +98,7 @@ curl localhost:8080/health
 | Do the same on Azure, from Cloud Shell | `WEBHOOK_SECRET=... bash deploy/azure.sh` |
 
 On every push GitHub follows these steps on a clean machine, sets up both servers, deploys a second time under
-requests, and kills one server in the middle of 100 orders.
+requests, kills one server in the middle of 100 orders, and lets the tool invent requests.
 
 ## Test logins
 
@@ -141,7 +143,7 @@ The brief's 50,000 orders a day are 0.6 a second on average; the 200 in 10 s are
 
 ## What broke on the way
 
-Six of the 31 faults that hostile testing found. [All of them](docs/findings.md).
+Six of the 33 faults that hostile testing found. [All of them](docs/findings.md).
 
 | Found | Cause | Fix |
 |---|---|---|
@@ -174,7 +176,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 | 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 | 26 Dec | Found that riders who had left still got offers, wrote the audit of the whole history, measured what the locks and the database rules are worth, shortened this README |
-| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test |
+| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.

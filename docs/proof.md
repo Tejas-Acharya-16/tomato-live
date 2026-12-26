@@ -1,6 +1,6 @@
 # Proof
 
-Five experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
+Six experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
 The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52007174659) on 27 Dec 2026, where every log can be read.
 
 | Question | Short answer |
@@ -10,6 +10,7 @@ The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato
 | [Do the tests always say the same?](#do-the-tests-always-say-the-same) | 60 of 60 runs |
 | [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
+| [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 23,130 requests |
 | [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 10,437 |
 
 ## What are the locks and the database rules worth?
@@ -106,6 +107,19 @@ limit and more memory the same two servers [held 8,000](https://github.com/Tejas
 
 Before this test there was no limit. With 9,000 viewers one server stopped answering anybody, payments included. Now the
 next viewer gets a 503, and the demo page then asks for the order every 3 s, so that customer still sees the rider move.
+
+## What does a tool find that knows nothing about this project?
+
+My own checks only find what I thought of. [Schemathesis](https://schemathesis.io) reads `/openapi.json` and invents requests: valid,
+broken, with missing headers, wrong methods and wrong types. [`fuzz.py`](../scripts/fuzz.py) runs it as customer, restaurant, rider and
+admin, with one real order and one real rider so that it gets past the 404s.
+
+The first run took 20 seconds to find a 500 that my 111 checks had missed: `Content-Type: multipart/form-data` without a
+boundary, on every endpoint. It also found 405 answers without the `Allow` header and 14 places where the description was not
+exact. After the fixes: 23,130 requests, no 500, and every answer as described. It runs on every push.
+
+Two of its checks are switched off. Other common spellings and empty filters are accepted on purpose, and "the total must be
+above 0" cannot be written into the description.
 
 ## Did a real order ever break a rule?
 

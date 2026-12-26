@@ -16,8 +16,8 @@ public class LiveNumbers {
             @Schema(description = "How long the oldest due job has been lying in the queue. Above a few seconds the workers are stuck: wake somebody up") double queueBehindSeconds,
             long refundsToSend,
             @Schema(description = "Orders of the last hour that were offered to a rider") long offeredLastHour,
-            @Schema(description = "Food ready to first offer: half were faster than this") Double offerP50Seconds,
-            @Schema(description = "95 of 100 were faster than this") Double offerP95Seconds) {}
+            @Schema(nullable = true, description = "Food ready to first offer: half were faster than this") Double offerP50Seconds,
+            @Schema(nullable = true, description = "95 of 100 were faster than this") Double offerP95Seconds) {}
 
     private record Offers(long orders, Double p50, Double p95) {}
 

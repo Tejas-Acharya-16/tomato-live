@@ -36,7 +36,7 @@ public class RiderController {
 
     @Operation(summary = "Report the rider's position", description = "Send it every 5 seconds. After 60 silent seconds the rider is offline.")
     @PostMapping("/location")
-    Map<String, Object> location(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
+    Map<String, Boolean> location(@Parameter(hidden = true) @RequestAttribute("user") AuthUser user,
                                  @PathVariable UUID id, @Valid @RequestBody Point at) {
         self(user, id);
         locations.ping(id, at);

@@ -27,7 +27,7 @@ public class EvalController {
     @Schema(name = "TestActorsRequest")
     public record Request(@Min(0) @Max(1000) int riders, @Min(0) @Max(1000) int restaurants,
                           @Min(0) @Max(1000) int customers, @Valid Point near,
-                          @Min(1) @Max(10) Integer riderCapacity) {}
+                          @Schema(nullable = true) @Min(1) @Max(10) Integer riderCapacity) {}
 
     private static final Point BENGALURU = new Point(12.9716, 77.5946);
 

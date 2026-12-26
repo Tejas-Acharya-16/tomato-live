@@ -5,6 +5,7 @@ import com.tomato.common.Point;
 import com.tomato.payment.RefundService;
 import com.tomato.rider.LocationStore;
 import com.tomato.tracking.EtaService;
+import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -18,9 +19,11 @@ public class OrderViews {
     @Schema(name = "Order")
     public record View(UUID id, OrderStatus status, BigDecimal total, boolean paid,
                        @Schema(description = "Paid, cancelled, and the money is not on its way back yet") boolean refundDue,
-                       @Schema(description = "null, PENDING or SENT") RefundService.State refund, UUID restaurantId,
-                       UUID customerId, UUID riderId, @JsonRawValue String items, Point drop, Instant createdAt,
-                       Point riderLocation, Long etaSeconds, List<OrderRepository.Event> timeline) {}
+                       @Schema(nullable = true, description = "null, PENDING or SENT") RefundService.State refund, UUID restaurantId,
+                       UUID customerId, @Schema(nullable = true) UUID riderId,
+                       @ArraySchema(schema = @Schema(implementation = OrderService.Item.class)) @JsonRawValue String items,
+                       Point drop, Instant createdAt, Point riderLocation,
+                       @Schema(nullable = true) Long etaSeconds, List<OrderRepository.Event> timeline) {}
 
     private final OrderRepository orders;
     private final LocationStore locations;

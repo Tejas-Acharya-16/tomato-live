@@ -27,17 +27,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class OrderService {
-    public record Item(@Size(max = 200) String name,
-                       @JsonAlias({"quantity", "count"}) @Schema(description = "1 to 100, default 1") Integer qty,
+    public record Item(@Schema(nullable = true) @Size(max = 200) String name,
+                       @JsonAlias({"quantity", "count"}) @Schema(nullable = true, minimum = "1", maximum = "100", description = "Default 1") Integer qty,
                        @JsonAlias({"unit_price", "unitPrice"})
-                       @Schema(description = "There is no menu service, so the client sends it. Default 100") BigDecimal price) {}
+                       @Schema(nullable = true, minimum = "0", maximum = "1000000",
+                               description = "There is no menu service, so the client sends it. Default 100") BigDecimal price) {}
 
     /** Other common spellings are accepted, so a client that sends camelCase is not rejected. */
     @Schema(example = """
             {"restaurant_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
              "items": [{"name": "Masala dosa", "qty": 2, "price": 90}],
              "drop": {"lat": 12.9606, "lng": 77.6386}}""")
-    public record NewOrder(@JsonAlias({"restaurantId", "restaurant"}) UUID restaurantId,
+    public record NewOrder(@JsonAlias({"restaurantId", "restaurant"}) @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID restaurantId,
                            @Valid @Size(max = 100) List<Item> items,
                            @JsonAlias({"amount", "total_amount", "totalAmount"})
                            @Schema(description = "Used only when no item has a price") BigDecimal total,

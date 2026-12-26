@@ -13,6 +13,7 @@ import com.tomato.order.OrderService;
 import com.tomato.payment.RefundService;
 import com.tomato.rider.LocationStore;
 import com.tomato.tracking.EtaService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,7 +29,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class SupportService {
-    public record Answer(String answer, UUID orderId, String status, String delayReason,
+    public record Answer(String answer, UUID orderId, String status, @Schema(nullable = true) String delayReason,
                          List<String> toolCalls, String source) {}
 
     private static final Logger log = LoggerFactory.getLogger(SupportService.class);

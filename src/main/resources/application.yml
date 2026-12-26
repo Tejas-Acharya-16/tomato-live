@@ -3,6 +3,9 @@ server:
   forward-headers-strategy: native
 
 spring:
+  servlet:
+    multipart:
+      enabled: false # nobody uploads files here, and a broken multipart header would be a 500
   threads:
     virtual:
       enabled: true
