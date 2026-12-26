@@ -81,7 +81,9 @@ public class OpenApiConfig {
                 if (post && RATE_LIMITED.contains(path)) responses.addApiResponse("429", error("Too many requests this minute"));
                 if (open) return;
                 responses.addApiResponse("403", error("Not allowed for this role"));
-                if (path.contains("{") || post && NAMES_AN_ORDER_OR_KITCHEN.contains(path)) responses.addApiResponse("404", error("Does not exist, or belongs to somebody else"));
+                if (path.contains("{") || post && NAMES_AN_ORDER_OR_KITCHEN.contains(path)) {
+                    responses.addApiResponse("404", error("Does not exist, or belongs to somebody else"));
+                }
                 if (post && path.equals("/api/orders")) {
                     responses.addApiResponse("201", new ApiResponse().description("A new order")
                             .content(responses.get("200").getContent()));

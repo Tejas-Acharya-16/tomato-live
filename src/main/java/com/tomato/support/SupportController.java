@@ -18,7 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @Tag(name = "Support")
 public class SupportController {
-    public record Ask(@Schema(example = "Why is it late?") @JsonAlias({"message", "query", "text"}) @NotBlank @Size(min = 1, max = 500) String question,
+    public record Ask(@Schema(example = "Why is it late?", minLength = 1) @JsonAlias({"message", "query", "text"})
+                      @NotBlank @Size(max = 500) String question,
                       @Schema(description = "Default: the latest order") @JsonAlias("orderId") UUID orderId) {}
 
     private final SupportService support;

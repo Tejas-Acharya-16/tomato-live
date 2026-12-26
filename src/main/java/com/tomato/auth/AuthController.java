@@ -22,11 +22,11 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Accounts")
 @RequestMapping("/api/auth")
 public class AuthController {
-    public record Register(@NotNull Role role, @NotBlank @Size(min = 1, max = 100) String name,
+    public record Register(@NotNull Role role, @Schema(minLength = 1) @NotBlank @Size(max = 100) String name,
                            @Schema(format = "email") @NotBlank @Email @Size(max = 254) String email,
                            @NotBlank @Size(min = 8, max = 72) String password, @Valid Point location) {}
 
-    public record Login(@NotBlank @Size(min = 1) String email, @NotBlank @Size(min = 1) String password) {}
+    public record Login(@Schema(minLength = 1) @NotBlank String email, @Schema(minLength = 1) @NotBlank String password) {}
 
     public record Session(UUID id, Role role, String token) {}
 

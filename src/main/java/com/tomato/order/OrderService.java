@@ -28,7 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class OrderService {
     public record Item(@Schema(nullable = true) @Size(max = 200) String name,
-                       @JsonAlias({"quantity", "count"}) @Schema(nullable = true, minimum = "1", maximum = "100", description = "Default 1") Integer qty,
+                       @JsonAlias({"quantity", "count"})
+                       @Schema(nullable = true, minimum = "1", maximum = "100", description = "Default 1") Integer qty,
                        @JsonAlias({"unit_price", "unitPrice"})
                        @Schema(nullable = true, minimum = "0", maximum = "1000000",
                                description = "There is no menu service, so the client sends it. Default 100") BigDecimal price) {}
