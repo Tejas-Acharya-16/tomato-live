@@ -40,6 +40,8 @@ RULES = [  # what is allowed once the rule is gone, file, code, replacement
     ("accept any signature", "payment/SignatureVerifier.java", "if (!MessageDigest.isEqual(expected, given))", "if (false)"),
     ("retry a failed refund without a pause", "payment/RefundService.java", "interval '1 minute' * power", "interval '0 minute' * power"),
     ("an ETA that forgets the other customer", "tracking/Eta.java", "seconds += HAND_OVER;\n", "seconds = 0;\n"),
+    ("more viewers than the memory holds", "tracking/TrackingHub.java", "viewers.incrementAndGet() > maxViewers", "viewers.incrementAndGet() < 0"),
+    ("read the watched orders while they change", "order/OrderRepository.java", '= ANY(?::uuid[])").param(copy)', 'IN (:ids)").param("ids", ids)'),
     ("the AI may claim a stage not reached", "support/AnswerCheck.java", "!namesAStageNotReached(text, order) &&", ""),
     ("twice the limit at the turn of the minute", "common/RateLimiter.java", "before * (1 - passed) + current + 1 <= limit", "current + 1 <= limit"),
 ]
