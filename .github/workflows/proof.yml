@@ -3,7 +3,7 @@ name: proof
 on:
   workflow_dispatch:
     inputs:
-      only: { description: "locks, rules, repeat, chaos or all (without chaos)", default: all }
+      only: { description: "locks, rules, repeat, million, chaos or all (without chaos)", default: all }
       minutes: { description: "how long chaos lasts", default: "300" }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
@@ -52,6 +52,17 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: bash scripts/proof/repeat_tests.sh 15
+  # The same rush before and after one million old orders are in the database, then every read the app offers.
+  million:
+    if: contains(fromJSON('["all", "million"]'), inputs.only)
+    runs-on: ubuntu-latest
+    services: *databases
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - run: python3 scripts/proof/million.py | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'
