@@ -3,7 +3,7 @@ name: proof
 on:
   workflow_dispatch:
     inputs:
-      only: { description: "locks, rules, repeat, million, chaos or all (without chaos)", default: all }
+      only: { description: "locks, rules, repeat, million, viewers, chaos or all (without chaos)", default: all }
       minutes: { description: "how long chaos lasts", default: "300" }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
@@ -63,6 +63,24 @@ jobs:
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: python3 scripts/proof/million.py | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
+  # Up to 9,000 customers watch their order at once, through the load balancer, with the memory of the live link.
+  viewers:
+    if: contains(fromJSON('["all", "viewers"]'), inputs.only)
+    runs-on: ubuntu-latest
+    env: { WEBHOOK_SECRET: proof-only }
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sed -i 's/"80:80", "443:443"/"127.0.0.1:80:80", "127.0.0.1:443:443"/' docker-compose.yml
+          ./deploy/setup.sh localhost > setup.log 2>&1 || { tail -50 setup.log; exit 1; }
+      - run: |
+          for i in $(seq 60); do curl -skf https://localhost/health && break; sleep 2; done
+          ulimit -n 30000
+          export JWT_SECRET=$(sed -n 's/^JWT_SECRET=//p' .env) PSQL="sudo docker compose exec -T postgres psql -U postgres tomato"
+          python3 scripts/proof/viewers.py --viewers 1000,4000,8000,9000 https://localhost | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - if: always()
+        run: sudo docker stats --no-stream; docker compose --profile prod logs --no-color --tail 40 app app-2
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'

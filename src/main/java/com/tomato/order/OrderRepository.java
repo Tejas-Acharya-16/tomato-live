@@ -37,9 +37,11 @@ public class OrderRepository {
                 .orElseThrow(() -> ApiException.notFound("Order"));
     }
 
+    /** Copies the ids once: the caller's set may change while the query is built. One array also has no limit of 65,535. */
     public List<Order> all(Collection<UUID> ids) {
-        if (ids.isEmpty()) return List.of();
-        return db.sql(SELECT + " WHERE o.id IN (:ids)").param("ids", ids).query(OrderRepository::map).list();
+        String[] copy = ids.stream().map(UUID::toString).toArray(String[]::new);
+        if (copy.length == 0) return List.of();
+        return db.sql(SELECT + " WHERE o.id = ANY(?::uuid[])").param(copy).query(OrderRepository::map).list();
     }
 
     /** Everything this rider still has to collect or deliver. */

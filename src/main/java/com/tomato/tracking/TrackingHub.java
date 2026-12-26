@@ -1,5 +1,6 @@
 package com.tomato.tracking;
 
+import com.tomato.common.ApiException;
 import com.tomato.common.Point;
 import com.tomato.order.Order;
 import com.tomato.order.OrderRepository;
@@ -13,12 +14,15 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
@@ -60,17 +64,27 @@ public class TrackingHub {
     private final Map<UUID, Channel> channels = new ConcurrentHashMap<>();
     // Rider -> watched orders, so a ping looks up its own orders instead of scanning every open stream.
     private final Map<UUID, Set<UUID>> watchedByRider = new ConcurrentHashMap<>();
+    private final AtomicInteger viewers = new AtomicInteger();
     private final OrderRepository orders;
     private final LocationStore locations;
     private final EtaService etas;
+    private final int maxViewers;
 
-    public TrackingHub(OrderRepository orders, LocationStore locations, EtaService etas) {
+    public TrackingHub(OrderRepository orders, LocationStore locations, EtaService etas,
+                       @Value("${app.tracking.max-viewers}") int maxViewers) {
         this.orders = orders;
         this.locations = locations;
         this.etas = etas;
+        this.maxViewers = maxViewers;
     }
 
+    /** An open stream costs about 115 KB. One too many is refused, so that watching never takes ordering down with it. */
     public SseEmitter subscribe(UUID orderId) {
+        if (viewers.incrementAndGet() > maxViewers) {
+            viewers.decrementAndGet();
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "TOO_MANY_VIEWERS",
+                    "Live tracking is full right now. Ask GET /api/orders/{id} every few seconds instead");
+        }
         SseEmitter emitter = new SseEmitter(30 * 60_000L);
         // compute() makes "create the channel and join it" one step, so a leaving client cannot drop it.
         channels.compute(orderId, (id, channel) -> {
@@ -177,7 +191,7 @@ public class TrackingHub {
 
     private void remove(UUID orderId, SseEmitter emitter) {
         channels.computeIfPresent(orderId, (id, channel) -> {
-            channel.emitters.remove(emitter);
+            if (channel.emitters.remove(emitter)) viewers.decrementAndGet();
             return channel.emitters.isEmpty() ? null : channel;
         });
     }
