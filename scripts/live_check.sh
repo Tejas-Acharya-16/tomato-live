@@ -13,10 +13,11 @@ contains "$base/openapi.json" "/api/orders/{id}/track"
 contains "$base/" "Start the dinner rush"
 
 # Postgres, Redis and the test hooks: a rider comes online, a customer orders, and both can be read back.
-actors=$(get "$base/api/eval/actors" -H 'Content-Type: application/json' -d '{"riders":1,"restaurants":1,"customers":1,"near":{"lat":12.97,"lng":77.59}}')
+# On Minicoy island: this rider never answers, so near a real order it would hold that order up for 30 s.
+actors=$(get "$base/api/eval/actors" -H 'Content-Type: application/json' -d '{"riders":1,"restaurants":1,"customers":1,"near":{"lat":8.28,"lng":73.05}}')
 rider=$(json "d['riders'][0]['id']" <<<"$actors")
 get "$base/api/riders/$rider/location" -H "Authorization: Bearer $(json "d['riders'][0]['token']" <<<"$actors")" \
-  -H 'Content-Type: application/json' -d '{"lat":12.97,"lng":77.59}'; echo
+  -H 'Content-Type: application/json' -d '{"lat":8.28,"lng":73.05}'; echo
 token=$(json "d['customers'][0]['token']" <<<"$actors")
 order=$(get "$base/api/orders" -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
   -H "Idempotency-Key: live-check-$(date +%s)" -d "{\"restaurant_id\":\"$(json "d['restaurants'][0]['id']" <<<"$actors")\",\"items\":[{\"name\":\"idli\",\"qty\":1}]}")
