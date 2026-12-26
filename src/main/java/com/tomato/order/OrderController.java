@@ -79,7 +79,7 @@ public class OrderController {
         List<Row> rows = service.list(user, status, before, limit).stream()
                 .map(o -> new Row(o.id(), o.status(), o.total(), o.paid(), o.restaurantId(), o.customerId(), o.riderId(), o.createdAt()))
                 .toList();
-        return new Page(rows, rows.size() < limit ? null : rows.get(limit - 1).id());
+        return new Page(rows, rows.size() < limit ? null : rows.getLast().id());
     }
 
     @Operation(summary = "Read an order", description = "For its customer, restaurant and assigned rider, and for admins.")

@@ -7,6 +7,7 @@ COPY src src
 RUN mvn -B -q package -DskipTests
 
 FROM eclipse-temurin:21-jre
+RUN apt-get update -q && apt-get upgrade -yq && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /src/target/tomato-live.jar app.jar
 USER 1000
