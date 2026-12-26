@@ -31,4 +31,7 @@ Found by attacking the running server, by load, by stopping its parts, and by re
 | A URL with `%00` got an HTML error page | Tomcat refuses it before Spring sees it | Tomcat's own errors use the same JSON |
 | One wrong counter could have stopped all dispatch | Giving a rider's place back failed, was rolled back and tried again first, forever | The counter stops at zero and the queue goes on. Found by a new test, never seen live |
 | No security headers | Nobody had looked | Set on every reply, checked from outside |
+| With a million old orders, operations waited 1.9 s for the list of orders in one state | The state was a parameter. After five calls PostgreSQL settles on one plan for every state, and that one cannot use the small index of open orders | The state, a value of our own enum, is written into the query: 6 ms |
+| With 9,000 customers watching one server, it answered nobody any more, payments included | Each stream holds one of Tomcat's 8,192 connections and 115 KB. Memory would have been next | 2,000 viewers per server. The next one gets a 503 and asks for the order every few seconds instead |
+| The repair of lost tracking messages failed now and then while customers joined | The query walked a live set twice, and it had grown in between: 1,205 ids for 1,204 places | The ids are copied once, into one array |
 | Every closed tracking page logged a stack trace | A client leaving was handled as an unknown error | It is expected and ignored; container logs are capped |

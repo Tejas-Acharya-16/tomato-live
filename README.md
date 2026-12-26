@@ -17,9 +17,11 @@ PostgreSQL and Redis.
 | Claim | How it was tested | Result |
 |---|---|---|
 | No order ever broke a rule | [`audit.sql`](scripts/audit.sql) works out from the raw history of the live link who carried what, and when. 13 rules, 26 Dec | 10,437 orders, 0 broken |
-| Two safety layers, and either one is enough | The same rush with the locks removed, the database rules dropped, and both ([GitHub run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/51964960115)) | With either layer 0 wrong; with neither 3, 6 and 8 orders of 300 went to two riders |
-| Every rule has a test that guards it | [`remove_rules.py`](scripts/proof/remove_rules.py) takes 23 rules out of the code, one at a time | 23 of 23 caught by the test that belongs to it |
-| The tests can be trusted | [All 43 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
+| Two safety layers, and either one is enough | The same rush with the locks removed, the database rules dropped, and both ([GitHub run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52007174659)) | With either layer 0 wrong; with neither 16, 10 and 7 orders of 300 went to two riders |
+| Every rule has a test that guards it | [`remove_rules.py`](scripts/proof/remove_rules.py) takes 25 rules out of the code, one at a time | 25 of 25 caught by the test that belongs to it |
+| Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 43 ms |
+| Success does not take it down | [5,000 customers](scripts/proof/viewers.py) want to watch their order at once, 1,000 more than fit into 4 GB | 4,000 watch, all 28,000 positions arrive, 1,000 get a clear 503, no other request fails |
+| The tests can be trusted | [All 45 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
 | A server may die at any moment | One of the two live servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
 | A deploy goes unnoticed | The live link called without a pause while both servers were replaced ([`watch_deploy.sh`](scripts/watch_deploy.sh)) | 1,049 requests, 0 failed |
 
@@ -84,7 +86,7 @@ curl localhost:8080/health
 | To do this | Run |
 |---|---|
 | See one order from payment to doorstep with nothing but curl | `WEBHOOK_SECRET=... bash scripts/tour.sh http://localhost:8080` |
-| Run the 43 tests | `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify` |
+| Run the 45 tests | `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify` |
 | Check the contract and hostile input, 111 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
 | Put on load: 100 moving riders, 300 orders | `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080` |
 | Send riders who ignore offers, accept too late or steal | `WEBHOOK_SECRET=... python3 scripts/odd_riders.py http://localhost:8080` |
@@ -139,14 +141,14 @@ The brief's 50,000 orders a day are 0.6 a second on average; the 200 in 10 s are
 
 ## What broke on the way
 
-Six of the 28 faults that hostile testing found. [All of them](docs/findings.md).
+Six of the 31 faults that hostile testing found. [All of them](docs/findings.md).
 
 | Found | Cause | Fix |
 |---|---|---|
 | A second load test at the same place, 25 s after the first: p95 30.9 s instead of 1 s | The first test's riders had stopped answering but count as online for 60 s, and each was given 30 s to accept | Riders who missed four pings are asked after all others; p95 1.0 s in the same test |
-| That order was still skipped now and then; GitHub's slower machine showed it | `SKIP LOCKED`: another worker was retrying it at that moment | The worker waits for the lock and looks again |
+| With 9,000 customers watching one server, it answered nobody any more, payments included | Each stream holds one of Tomcat's 8,192 connections and 115 KB | 2,000 viewers per server. The next one gets a 503 and asks for the order every 3 s instead |
+| With a million old orders, one list was fast five times and then took 1.9 s | After five calls PostgreSQL settles on one plan for every state, and that one cannot use the small index of open orders | The state is written into the query: 6 ms |
 | A rider with a valid token got a 401, about once in four restarts | The JWT library loads its JSON parts on first use, and two first requests at the same moment broke that. The filter called every exception "invalid token" | One thread loads them at startup, and only a bad token is a 401. 26 restarts under load without one |
-| Two customers on one trip got the same ETA, 158 s, though the second waits three times as long | The ETA knew only one order | It follows the rider's stops; the second one's time falls when the first is delivered |
 | The AI said "I cannot confirm it was delivered" for an order still in the kitchen | True, but a customer in a hurry reads "was delivered" | An answer that names a stage the order has not reached is replaced by the plain facts, and the prompt says so too |
 | A price of `1e100000000` kept a CPU core busy long after the client had given up | BigDecimal aligns scales by building every digit | Range and scale are checked before any arithmetic |
 
@@ -172,6 +174,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 | 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 | 26 Dec | Found that riders who had left still got offers, wrote the audit of the whole history, measured what the locks and the database rules are worth, shortened this README |
+| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.

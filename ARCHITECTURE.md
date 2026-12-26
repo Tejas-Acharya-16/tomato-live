@@ -54,7 +54,7 @@ An admin may do any step the state machine allows. Moving somebody else's order 
 
 Each layer was removed to see whether the other holds ([docs/proof.md](docs/proof.md)). Without any lock, PostgreSQL refused
 about 30 writes per rush and no order went wrong. Without the database rules, the locks alone kept it at zero. Without
-both, up to 8 of 300 orders went to two riders.
+both, up to 16 of 300 orders went to two riders.
 
 From "food is ready" to an accepted offer, on time and too late:
 
@@ -158,6 +158,7 @@ minutes that no tool returned.
 | A rider accepts but never comes | `GET /api/ops/delays` shows it. `POST /api/ops/orders/:id/reassign` finds another rider. A person decides, because a silent rider may be two minutes away |
 | A message between servers is lost | Every 5 s each server compares its watched orders with the database, in one query, and sends what it missed |
 | Redis is down when a server starts | The server starts, and subscribes as soon as Redis answers |
+| More customers want to watch than the memory allows | From 2,000 viewers on, a server answers the next one with 503, and that customer asks `GET /api/orders/:id` every few seconds instead. Orders, payments and dispatch do not notice |
 | A tracking client reads slowly | Pushes run on one virtual thread each and lock only their own order, so other orders are not delayed |
 
 ## Known gaps
@@ -165,6 +166,9 @@ minutes that no tool returned.
 - The check on AI answers reads English and Hindi, in both scripts. An answer in another language passes
   unchecked, so clients should show the `status` field next to it, which always comes from the database.
 - Refunds go to a mock provider, like the payments of the brief. `PaymentProvider` is the one class to replace.
+- If a server dies after saving a status change but before answering, the client's repeated request gets a 409, because the
+  order has already moved. The client should then read the order. An accept or an order creation can simply be repeated.
+- The limit of viewers is per server, not per person. Somebody with one account could take many places.
 - The webhook accepts signatures up to 300 s old; repeats inside that window are stopped by the event id.
 
 ## Trade-offs
@@ -189,6 +193,9 @@ minutes that no tool returned.
 - Tracking: a customer may be connected to any server. The script that stores a ping also publishes it,
   in the same round trip, and every server passes it on to its own streams. Next step: one channel per city,
   because now each server hears every ping.
+- Every open stream costs about 115 KB in the server and 180 KB in the load balancer. With 4,000 customers watching, all
+  containers together needed 2.7 GB ([docs/proof.md](docs/proof.md)). With `MAX_VIEWERS=4000` and more memory the same two servers held 8,000.
+- Old orders cost nothing: one million of them in the database changed neither the waiting time nor any list.
 - Dispatch workers can run on many servers, because jobs are claimed with `SKIP LOCKED`.
   The live link runs two. GitHub runs the contract check on every push with two servers, calls to one and tracking
   to the other, and then kills one of them under load.

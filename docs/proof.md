@@ -1,7 +1,16 @@
 # Proof
 
-Three experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
-The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/51964960115) on 26 Dec 2026, where every log can be read.
+Five experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
+The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52007174659) on 27 Dec 2026, where every log can be read.
+
+| Question | Short answer |
+|---|---|
+| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Either one is enough. Without both, 7 to 16 of 300 orders go to two riders |
+| [Does a test guard every rule?](#does-a-test-guard-every-rule) | 25 of 25 |
+| [Do the tests always say the same?](#do-the-tests-always-say-the-same) | 60 of 60 runs |
+| [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
+| [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
+| [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 10,437 |
 
 ## What are the locks and the database rules worth?
 
@@ -11,10 +20,10 @@ indexes and a CHECK in the database. [`remove_locks.py`](../scripts/proof/remove
 
 | Version | Orders given to two riders | Riders over capacity | Wrong counters | Writes refused by PostgreSQL | Food ready to accepted, p95 |
 |---|---|---|---|---|---|
-| As it is | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.1 s, 3.2 s, 3.1 s |
-| Database rules dropped | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.1 s, 3.1 s, 3.1 s |
-| Locks removed | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 27, 31, 28 | 3.3 s, 3.3 s, 3.2 s |
-| Both removed | **3, 6, 8** | 0, 0, 1 | 3, 6, 8 | 0, 0, 0 | 42.2 s, 37.8 s, 39.8 s |
+| As it is | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.3 s, 3.5 s, 3.1 s |
+| Database rules dropped | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.3 s, 3.3 s, 3.3 s |
+| Locks removed | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 31, 35, 32 | 3.4 s, 3.3 s, 3.5 s |
+| Both removed | **16, 10, 7** | 2, 3, 0 | 15, 10, 7 | 0, 0, 0 | 35.1 s, 34.6 s, 50.3 s |
 
 Either layer is enough. "Both removed" is the version most people write first: read the counter, check it in Java, write it
 back. How much it breaks is luck: in my other runs it was between 0 and 13 orders of 300. It is also slow, because riders are
@@ -52,14 +61,51 @@ unnoticed. Now each one is caught by the test that belongs to it:
 | Accept any signature | `RulesTest.signatureAcceptsGenuineAndRejectsForgedOrOld` |
 | Retry a failed refund without a pause | `RefundTest.aFailedRefundIsTriedAgainLaterWithTheSameKey`, `RefundTest.cancellingManyTimesAtOncePaysBackOnce` |
 | An ETA that forgets the other customer | `EtaTest.ordersFromOneKitchenAreCollectedTogether`, `EtaTest.theSecondOfTwoOppositeDropsWaitsForTheWholeRoundTrip` |
+| More viewers than the memory holds | `TrackingHubTest.oneViewerTooManyIsRefused` |
+| Read the watched orders while they change | `TrackingHubTest.customersMayJoinWhileTheQueryIsBuilt` |
 | The AI may claim a stage not reached | `SupportToolLoopTest.anInventedAnswerIsReplacedByTheFacts` |
 | Twice the limit at the turn of the minute | `RateLimiterTest.aNewWindowDoesNotAllowASecondBurst` |
 
 ## Do the tests always say the same?
 
-[`repeat_tests.sh`](../scripts/proof/repeat_tests.sh) runs all 43 tests 60 times, each time on an empty database: 60 of 60 passed.
+[`repeat_tests.sh`](../scripts/proof/repeat_tests.sh) runs all 45 tests 60 times, each time on an empty database: 60 of 60 passed.
 The first time it was 59. One run hung, and the thread dump showed why: two tests had picked random places less than
 12 km apart, and a rider of one was offered the order of the other. The app was right and the test was wrong.
+
+## Is it still fast with a million old orders?
+
+[`million.py`](../scripts/proof/million.py) sends the same rush, 300 orders in 30 s, before and after
+[filling the database](../scripts/proof/million.sql) with one million finished orders: 6.9 million status changes, 2 GB. Then it calls every
+read the app offers 12 times.
+
+| | Empty | One million old orders |
+|---|---|---|
+| Food ready to rider accepted, p50 / p95 | 0.7 s / 1.0 s | 0.8 s / 1.0 s |
+| Slowest of 33 different reads, 100 orders per page | | 43 ms |
+| Big tables read from start to end by the app | | none |
+| Audit of the whole history, 13 rules | | 17 s, nothing broken |
+
+Why 12 times? The first time I did this, one list was fast five times and then took 1.9 s. After five calls PostgreSQL
+may settle on one plan for every value of a parameter, and the plan for "any state" cannot use the small index of open orders.
+The state is written into the query now, and that list takes 6 ms.
+
+## How many customers can watch at once?
+
+[`viewers.py`](../scripts/proof/viewers.py) connects thousands of customers to the setup of the live link: load balancer with HTTPS,
+two servers, PostgreSQL and Redis. Every customer has an own order on the way and an own rider, who sends a position every 5 s.
+
+| Customers | Watching | Refused with 503 | Positions that arrived | From rider to screen, p50 / p99 | Other requests, p99 | Other requests that failed |
+|---|---|---|---|---|---|---|
+| 1,000 | 1,000 | 0 | 7,000 of 7,000 | 1 ms / 13 ms | 79 ms | 0 of 157 |
+| 4,000 | 4,000 | 0 | 28,000 of 28,000 | 1 ms / 6 ms | 10 ms | 0 of 158 |
+| 5,000 | 4,000 | 1,000 | 28,000 of 28,000 | 1 ms / 5 ms | 15 ms | 0 of 158 |
+
+The times are without the way over the internet, because the riders and customers run on the same machine. With 4,000
+watching, all containers together needed 2.7 GB. The live machine has 4 GB, so 2,000 per server is the limit there. With twice the
+limit and more memory the same two servers [held 8,000](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52004686445).
+
+Before this test there was no limit. With 9,000 viewers one server stopped answering anybody, payments included. Now the
+next viewer gets a 503, and the demo page then asks for the order every 3 s, so that customer still sees the rider move.
 
 ## Did a real order ever break a rule?
 

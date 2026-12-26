@@ -15,7 +15,8 @@ Ops (admin token): `GET /api/ops/delays` (why open orders are late), `GET /api/o
 
 Live tracking: `GET /api/orders/:id/track` (SSE). Every `data:` line is JSON with
 `type` (`status` or `location`), `order_id, status, rider_id, rider_location, eta_seconds`.
-Browsers may pass `?token=`.
+Browsers may pass `?token=`. A server that already has 2,000 viewers answers 503 `TOO_MANY_VIEWERS`. `GET /api/orders/:id`
+has the same position and ETA, so ask that every few seconds instead, as the demo page does.
 
 My orders: `GET /api/orders?status=&limit=20&before=` lists the caller's orders, newest first. `next` in the answer
 is the `before` of the next page.

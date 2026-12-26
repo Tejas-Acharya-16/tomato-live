@@ -62,16 +62,28 @@ export async function nextOffer(order, riders, limitSeconds) {
   throw new Error('No demo rider was offered this order. Another rider on this server may be closer. Run it again.');
 }
 
-/** What a customer's phone would do: keep one connection open and take whatever the server pushes. */
+/**
+ * What a customer's phone would do: keep one connection open and take whatever the server pushes.
+ * If the server has no place left for another viewer, ask for the order every 3 s instead.
+ */
 export function follow(order, token, onUpdate) {
   const source = new EventSource(`/api/orders/${order.id}/track?token=${encodeURIComponent(token)}`);
-  source.onmessage = event => {
-    const data = JSON.parse(event.data);
+  let asking;
+  const close = () => { source.close(); clearInterval(asking); };
+  const take = data => {
     onUpdate(data);
     // The server ends the stream on a final status; closing here stops the browser from reconnecting.
-    if (data.status === 'DELIVERED' || data.status === 'CANCELLED') source.close();
+    if (data.status === 'DELIVERED' || data.status === 'CANCELLED') close();
   };
-  return source;
+  source.onmessage = event => take(JSON.parse(event.data));
+  source.onerror = () => {
+    if (source.readyState !== EventSource.CLOSED || asking) return; // a lost connection comes back by itself
+    asking = setInterval(async () => {
+      const { status, data } = await api('GET', `/api/orders/${order.id}`, { token });
+      if (status === 200) take({ ...data, type: 'location' });
+    }, 3000);
+  };
+  return { close };
 }
 
 /** Moves a rider in steps, reporting every new position to the server. A line shows where they are heading. */
