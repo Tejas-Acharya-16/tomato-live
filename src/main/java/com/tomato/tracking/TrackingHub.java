@@ -78,7 +78,10 @@ public class TrackingHub {
         this.maxViewers = maxViewers;
     }
 
-    /** An open stream costs about 115 KB. One too many is refused, so that watching never takes ordering down with it. */
+    /**
+     * An open stream costs about 115 KB here and 180 KB in the load balancer. One too many is refused,
+     * so that watching never takes ordering down with it.
+     */
     public SseEmitter subscribe(UUID orderId) {
         if (viewers.incrementAndGet() > maxViewers) {
             viewers.decrementAndGet();

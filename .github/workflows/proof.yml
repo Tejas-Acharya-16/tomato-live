@@ -63,7 +63,7 @@ jobs:
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: python3 scripts/proof/million.py | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
-  # Up to 9,000 customers watch their order at once, through the load balancer, with the memory of the live link.
+  # Up to 5,000 customers watch their order at once, through the load balancer. Together the parts must fit into 4 GB.
   viewers:
     if: contains(fromJSON('["all", "viewers"]'), inputs.only)
     runs-on: ubuntu-latest
@@ -77,10 +77,14 @@ jobs:
           for i in $(seq 60); do curl -skf https://localhost/health && break; sleep 2; done
           ulimit -n 30000
           export JWT_SECRET=$(sed -n 's/^JWT_SECRET=//p' .env) PSQL="sudo docker compose exec -T postgres psql -U postgres tomato"
-          python3 scripts/proof/viewers.py --viewers 1000,4000,8000,9000 https://localhost | tee -a "$GITHUB_STEP_SUMMARY"
+          (while sleep 5; do sudo docker stats --no-stream --format '{{.MemUsage}} {{.Name}}'; echo; done > memory.log) &
+          python3 scripts/proof/viewers.py --viewers 1000,4000,5000 https://localhost | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
       - if: always()
-        run: sudo docker stats --no-stream; docker compose --profile prod logs --no-color --tail 40 app app-2
+        run: |
+          awk '/GiB/ {sub("GiB","",$1); x=$1*1024} /^[0-9.]+MiB/ {sub("MiB","",$1); x=$1} NF {t+=x; row=row "\n" sprintf("%6.0f MB %s",x,$NF)}
+               !NF {if (t>m) {m=t; best=row}; t=0; row=""} END {print "Most memory of all containers together: " int(m) " MB" best}' memory.log | tee -a "$GITHUB_STEP_SUMMARY"
+          docker compose --profile prod logs --no-color --tail 40 app app-2
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'

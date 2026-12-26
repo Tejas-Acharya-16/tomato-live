@@ -44,7 +44,7 @@ app:
     offer-ttl-seconds: ${OFFER_TTL_SECONDS:30}
     give-up-minutes: ${GIVE_UP_MINUTES:10}
   tracking:
-    max-viewers: ${MAX_VIEWERS:4000} # per server, about 460 MB of its 845 MB
+    max-viewers: ${MAX_VIEWERS:2000} # per server. Fits two servers and the load balancer into 4 GB
   refunds:
     enabled: ${REFUNDS_ENABLED:true}
   rider:

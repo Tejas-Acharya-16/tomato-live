@@ -5,7 +5,7 @@ messages that never arrive, and whether ordinary requests still work next to it.
 
     JWT_SECRET=... PSQL="psql postgresql://..." python3 scripts/proof/viewers.py --viewers 1000,4000 http://localhost:8080 [second server]
 
-The tokens are made here with the secret of the servers, because 8,000 sign-ins would only test the sign-in limit.
+The tokens are made here with the secret of the servers, because thousands of sign-ins would only test the sign-in limit.
 """
 import argparse
 import asyncio
@@ -207,7 +207,7 @@ async def main():
     ap.add_argument("--viewers", default="1000,4000")
     ap.add_argument("--seconds", type=int, default=30)
     ap.add_argument("--hold", type=int, default=0, help="stay connected this long at the end")
-    ap.add_argument("--places", type=int, default=8000, help="MAX_VIEWERS of all servers together")
+    ap.add_argument("--places", type=int, default=4000, help="MAX_VIEWERS of all servers together")
     args = ap.parse_args()
     print("| Viewers | Watching | Refused with 503 | Positions that arrived | p50 | p99 | Slowest | Other requests, p99 | Other requests that failed |")
     print("|---|---|---|---|---|---|---|---|---|", flush=True)
