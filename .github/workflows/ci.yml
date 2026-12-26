@@ -34,6 +34,7 @@ jobs:
           # One server is killed in the middle of 100 orders. Nobody may notice.
           docker run -d --network host -e DOMAIN=http://localhost:8000 -e UPSTREAMS="127.0.0.1:8080 127.0.0.1:8081" \
             -v "$PWD/deploy/caddy:/etc/caddy:ro" caddy:2
+          for i in $(seq 1 30); do curl -fs localhost:8000/health && break; sleep 1; done
           (sleep 25; kill -9 $second) &
           python3 scripts/simulate.py --riders 40 --orders 100 --seconds 40 http://localhost:8000
 
