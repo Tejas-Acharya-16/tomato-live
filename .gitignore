@@ -6,3 +6,4 @@ target/
 _to_delete/
 __pycache__/
 .schemathesis/
+.hypothesis/
