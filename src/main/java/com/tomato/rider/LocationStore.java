@@ -25,6 +25,8 @@ public class LocationStore {
     private static final String SEEN = "riders:seen";
     /** Pub/sub channel with one message per ping: "rider lat lng". */
     public static final String MOVED = "rider-moved";
+    /** Four missed pings. The rider has probably lost the network, and an offer that nobody reads costs 30 s. */
+    private static final long QUIET_AFTER_MS = 20_000;
 
     // Both scripts run atomically inside Redis, so a sweep can never land in the middle of a ping.
     // One script is also one round trip, however many commands it holds.
@@ -57,7 +59,7 @@ public class LocationStore {
                 Long.toString(System.currentTimeMillis()), MOVED);
     }
 
-    /** Online riders within the radius, nearest first. */
+    /** Online riders within the radius, nearest first. Those who went quiet come after all the others. */
     public List<UUID> nearest(Point from, double radiusKm, int limit) {
         var results = redis.opsForGeo().search(GEO,
                 GeoReference.fromCoordinate(from.lng(), from.lat()),
@@ -70,11 +72,14 @@ public class LocationStore {
         if (ids.isEmpty()) return riders;
         // ZMSCORE: all last-ping times in one round trip instead of one per rider.
         List<Double> seen = redis.opsForZSet().score(SEEN, ids.toArray());
-        long cutoff = System.currentTimeMillis() - offlineAfterMs;
+        List<UUID> quiet = new ArrayList<>();
+        long now = System.currentTimeMillis();
         for (int i = 0; i < ids.size(); i++) {
             Double at = seen.get(i);
-            if (at != null && at >= cutoff) riders.add(UUID.fromString(ids.get(i)));
+            if (at == null || at < now - offlineAfterMs) continue;
+            (at < now - QUIET_AFTER_MS ? quiet : riders).add(UUID.fromString(ids.get(i)));
         }
+        riders.addAll(quiet);
         return riders;
     }
 

@@ -189,6 +189,7 @@ hundred orders have to wait until a rider has finished.
 | A ready order waited up to 0.3 s for its first offer | Workers slept between two looks at an empty queue | The commit wakes a worker; p95 went from 0.29 s to 0.01 s |
 | Two customers on one trip got the same ETA, 158 s, though the second waits three times as long | The ETA knew only one order | It follows the rider's stops; the second one's time falls when the first is delivered |
 | Food that had been cooking for 85 minutes was "2 minutes away" | A countdown with a floor | Once late, expect another quarter of the time already taken |
+| A second load test at the same place, 25 s after the first: p95 30.9 s instead of 1 s | The first test's riders had stopped answering but count as online for 60 s, and each was given 30 s to accept | Riders who missed four pings are asked after all others; p95 1.0 s in the same test |
 | A rider with a valid token got a 401, about once in four restarts | The JWT library loads its JSON parts on first use, and two first requests at the same moment broke that. The filter called every exception "invalid token" | One thread loads them at startup, and only a bad token is a 401. 26 restarts under load without one |
 | With two servers, the demo's payment was refused half the time | Its customers were remembered in one server's memory | They are in Redis |
 | A NUL character in a name, a sign-in, an item or a payment id gave a 500 | JSON allows it, PostgreSQL does not | What PostgreSQL calls a "data exception" is answered with 400, in one place |

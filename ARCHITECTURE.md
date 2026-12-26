@@ -150,6 +150,7 @@ minutes that no tool returned.
 | One order always fails to dispatch | It is moved back 10 s each time, so it cannot block the orders behind it |
 | The payment provider is down | Refunds stay `PENDING` and are tried again, at first after a minute, at most an hour apart |
 | The AI is slow or down | A busy reply is retried once. After 12 s in total the customer gets a template answer with the same facts |
+| A rider's phone loses the network | After 20 s without a ping they are asked last, because an offer nobody reads costs the food 30 s. After 60 s they are offline |
 | A rider accepts but never comes | `GET /api/ops/delays` shows it. `POST /api/ops/orders/:id/reassign` finds another rider. A person decides, because a silent rider may be two minutes away |
 | A message between servers is lost | Every 5 s each server compares its watched orders with the database, in one query, and sends what it missed |
 | Redis is down when a server starts | The server starts, and subscribes as soon as Redis answers |

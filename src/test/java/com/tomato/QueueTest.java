@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -34,6 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(properties = {"app.dispatch.enabled=false", "app.refunds.enabled=false"})
 class QueueTest {
     @Autowired TestData data;
+    @Autowired StringRedisTemplate redis;
     @Autowired OfferService offers;
     @Autowired OrderService orders;
     @Autowired OrderRepository stored;
@@ -116,6 +118,23 @@ class QueueTest {
         assertThrows(IllegalStateException.class, dispatch::runOne);
         while (dispatch.runOne()) { }
         assertEquals(List.of(healthy), offered(rider));
+    }
+
+    /** Silent for 25 s: still online by the rule of 60 s, but an offer that nobody reads costs the food 30 s. */
+    @Test
+    void aRiderWhoWentQuietIsAskedLastAndNotLeftOut() {
+        UUID restaurant = data.restaurant(kitchen);
+        UUID quiet = data.rider(north(kitchen, 100), 1);
+        UUID talking = data.rider(north(kitchen, 900), 1);
+        redis.opsForZSet().add("riders:seen", quiet.toString(), System.currentTimeMillis() - 25_000);
+
+        UUID first = data.readyOrder(restaurant, kitchen);
+        data.runQueue();
+        assertEquals(List.of(first), offered(talking));
+
+        UUID second = data.readyOrder(restaurant, kitchen);
+        data.runQueue();
+        assertEquals(List.of(second), offered(quiet));
     }
 
     @Test
