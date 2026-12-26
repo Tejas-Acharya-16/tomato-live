@@ -57,6 +57,9 @@ jobs:
     if: inputs.only == 'chaos'
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix: { machine: [1, 2, 3, 4] }
     env: { WEBHOOK_SECRET: proof-only }
     steps:
       - uses: actions/checkout@v5

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Hours of random failures. The complete setup of the live link runs on this machine: load balancer, two servers,
-PostgreSQL, Redis. In every round 60 orders and 40 riders meet one failure at a random moment.
+PostgreSQL, Redis. In every round 120 orders and 40 riders meet a failure at a random moment. First every failure
+comes alone, later two or three follow each other.
 
 The clients behave like phones: when an answer does not come, they ask again. So in the end
   - every order must be delivered, by exactly the rider who was told "yes, it is yours",
@@ -33,8 +34,12 @@ TLS = ssl._create_unverified_context()  # the load balancer signs its own certif
 COMPOSE = ["sudo", "docker", "compose", "--profile", "prod"]
 
 
-def sh(*command, **options):
-    return subprocess.run(command, cwd=REPO, capture_output=True, text=True, **options).stdout.strip()
+def sh(*command):
+    """Stops the test if the command fails: a failure that never struck would prove nothing."""
+    done = subprocess.run(command, cwd=REPO, capture_output=True, text=True)
+    if done.returncode:
+        raise RuntimeError(f"{' '.join(command)}: {done.stderr[-300:]}")
+    return done.stdout.strip()
 
 
 def container(service):
@@ -43,12 +48,23 @@ def container(service):
 
 def kill(*services):
     """As if the process crashed or the power failed. Docker starts it again by itself."""
-    pids = [sh("sudo", "docker", "inspect", "-f", "{{.State.Pid}}", container(s)) for s in services]
+    pids = [running(s) for s in services]
     sh("sudo", "kill", "-9", *pids)
+
+
+def running(service):
+    """The process of a container. After an earlier failure it may need a moment to come back."""
+    for _ in range(60):
+        pid = sh("sudo", "docker", "inspect", "-f", "{{.State.Pid}}", container(service))
+        if pid != "0":
+            return pid
+        time.sleep(.5)
+    raise RuntimeError(f"{service} did not come back")
 
 
 def freeze(service, seconds):
     """It answers nothing and closes nothing: worse than a crash, because nobody is told."""
+    running(service)
     name = container(service)
     sh("sudo", "docker", "pause", name)
     time.sleep(seconds)
@@ -70,9 +86,9 @@ FAILURES = {
 
 
 class Clients:
-    """One round: 60 orders in 40 s, and 40 riders who take and deliver them."""
+    """One round: 120 orders in 40 s, and 40 riders who take and deliver them."""
 
-    def __init__(self, orders=60, riders=40, seconds=40):
+    def __init__(self, orders=120, riders=40, seconds=40):
         self.seconds, self.lock, self.own = seconds, threading.Lock(), threading.local()
         self.answers, self.repeats, self.refused = [], 0, defaultdict(int)
         self.promised = {}    # order -> the rider who got a 200 for accepting it
@@ -165,7 +181,7 @@ class Clients:
         except TimeoutError as e:
             self.problems.append(str(e))
 
-    def run(self, failure):
+    def run(self, failures):
         riders = [threading.Thread(target=self.rider, args=(r,), daemon=True) for r in self.actors["riders"]]
         for thread in riders:
             thread.start()
@@ -175,7 +191,9 @@ class Clients:
             customers = [pool.submit(self.customer, i) for i in range(len(self.orders))]
             time.sleep(random.uniform(5, 30))
             struck = time.time()
-            failure()
+            for failure in failures:
+                failure()
+                time.sleep(random.uniform(0, 6) if len(failures) > 1 else 0)
             for c in customers:
                 if c.exception():
                     self.problems.append(str(c.exception()))
@@ -221,16 +239,19 @@ def main():
     ap.add_argument("--minutes", type=float, default=10)
     args = ap.parse_args()
     print(f"memory at the start: {memory()}", flush=True)
-    end, table, bad, number, plan = time.time() + args.minutes * 60, defaultdict(list), 0, 0, []
+    end, table, bad, strikes, number, plan = time.time() + args.minutes * 60, defaultdict(list), 0, 0, 0, []
     while time.time() < end:
-        if not plan:  # every failure once, in random order, then again
-            plan = random.sample(list(FAILURES), len(FAILURES))
-        name, number = plan.pop(), number + 1
+        if not plan:  # every failure once in random order, then as many rounds with two or three in a row, and again
+            plan = [random.sample(list(FAILURES), random.choice([2, 3])) for _ in FAILURES] if number % 20 == 10 else \
+                   [[f] for f in random.sample(list(FAILURES), len(FAILURES))]
+        names, number = plan.pop(), number + 1
+        name = ", then ".join(names)
         clients = Clients()
-        placed, delivered, silence, took = clients.run(FAILURES[name])
+        placed, delivered, silence, took = clients.run([FAILURES[n] for n in names])
+        strikes += len(names)
         broken, total = audit()
-        table[name].append((placed, delivered, silence))
-        verdict = "ok" if not clients.problems and not broken and placed == 60 else "BROKEN"
+        table[name if len(names) == 1 else "two or three of these in a row"].append((placed, delivered, silence))
+        verdict = "ok" if not clients.problems and not broken and placed == len(clients.orders) else "BROKEN"
         print(f"{time.strftime('%H:%M:%S')} round {number:3} {verdict:6} {name}: {delivered} of {placed} delivered in {took:.0f} s, "
               f"no answer for {silence:.1f} s, {clients.repeats} repeats, {total} orders audited", flush=True)
         if verdict != "ok":
@@ -240,11 +261,11 @@ def main():
             print(sh(*COMPOSE, "logs", "--no-color", "--since", f"{int(took) + 60}s", "app", "app-2")[-6000:], flush=True)
         time.sleep(5)
 
-    print(f"\nmemory at the end: {memory()}\n\n| Failure in the middle of 60 orders | Times | Delivered | Longest time without any answer |\n|---|---|---|---|")
+    print(f"\nmemory at the end: {memory()}\n\n| Failure in the middle of 120 orders | Times | Delivered | Longest time without any answer |\n|---|---|---|---|")
     for name, rounds in sorted(table.items()):
         print(f"| {name[0].upper() + name[1:]} | {len(rounds)} | {sum(r[1] for r in rounds)} of {sum(r[0] for r in rounds)} "
               f"| {sorted(r[2] for r in rounds)[len(rounds) // 2]:.1f} s typical, {max(r[2] for r in rounds):.1f} s worst |")
-    print(f"\n{number} rounds, {total} orders audited, {bad} rounds with a problem")
+    print(f"\n{number} rounds, {strikes} failures, {total} orders audited, {bad} rounds with a problem")
     sys.exit(1 if bad else 0)
 
 
