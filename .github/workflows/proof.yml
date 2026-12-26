@@ -3,7 +3,8 @@ name: proof
 on:
   workflow_dispatch:
     inputs:
-      only: { description: "locks, rules, repeat or all", default: all }
+      only: { description: "locks, rules, repeat, chaos or all (without chaos)", default: all }
+      minutes: { description: "how long chaos lasts", default: "300" }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
   locks:
@@ -51,3 +52,19 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: maven }
       - run: bash scripts/proof/repeat_tests.sh 15
+  # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
+  chaos:
+    if: inputs.only == 'chaos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    env: { WEBHOOK_SECRET: proof-only }
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          # Some of GitHub's machines run a proxy on 127.0.0.2:443, so listen on 127.0.0.1 and not on every address.
+          sed -i 's/"80:80", "443:443"/"127.0.0.1:80:80", "127.0.0.1:443:443"/' docker-compose.yml
+          ./deploy/setup.sh localhost > setup.log 2>&1 || { tail -50 setup.log; exit 1; }
+      - run: python3 scripts/proof/chaos.py --minutes ${{ inputs.minutes }} | tee chaos.log
+        shell: bash
+      - if: always()
+        run: tail -25 chaos.log | grep '^|\|rounds' >> "$GITHUB_STEP_SUMMARY"; docker compose --profile prod logs --no-color --tail 60 app app-2
