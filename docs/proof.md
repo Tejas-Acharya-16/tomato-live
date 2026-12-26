@@ -109,6 +109,9 @@ limit and more memory the same two servers [held 8,000](https://github.com/Tejas
 Before this test there was no limit. With 9,000 viewers one server stopped answering anybody, payments included. Now the
 next viewer gets a 503, and the demo page then asks for the order every 3 s, so that customer still sees the rider move.
 
+What if one of two full servers dies? The other one has no place left, so 2,000 customers ask every 3 s, 667 requests a second.
+On one server on a 2-core machine that ran next to a rush of 200 orders in 20 s, and the rush kept its p95 of 1.0 s.
+
 ## What does a tool find that knows nothing about this project?
 
 My own checks only find what I thought of. [Schemathesis](https://schemathesis.io) reads `/openapi.json` and invents requests: valid,
