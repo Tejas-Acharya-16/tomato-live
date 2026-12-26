@@ -1,16 +1,17 @@
 # Proof
 
-Six experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
-The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52007174659) on 27 Dec 2026, where every log can be read.
+Seven experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
+The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569) on 27 Dec 2026, where every log can be read.
 
 | Question | Short answer |
 |---|---|
-| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Either one is enough. Without both, 7 to 16 of 300 orders go to two riders |
+| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Either one is enough. Without both, about 10 of 300 orders go to two riders |
 | [Does a test guard every rule?](#does-a-test-guard-every-rule) | 25 of 25 |
 | [Do the tests always say the same?](#do-the-tests-always-say-the-same) | 60 of 60 runs |
 | [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
-| [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 23,130 requests |
+| [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 23,431 requests |
+| [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing in the code. 8 known holes in libraries, none can be used here |
 | [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 10,437 |
 
 ## What are the locks and the database rules worth?
@@ -21,13 +22,13 @@ indexes and a CHECK in the database. [`remove_locks.py`](../scripts/proof/remove
 
 | Version | Orders given to two riders | Riders over capacity | Wrong counters | Writes refused by PostgreSQL | Food ready to accepted, p95 |
 |---|---|---|---|---|---|
-| As it is | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.3 s, 3.5 s, 3.1 s |
-| Database rules dropped | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.3 s, 3.3 s, 3.3 s |
-| Locks removed | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 31, 35, 32 | 3.4 s, 3.3 s, 3.5 s |
-| Both removed | **16, 10, 7** | 2, 3, 0 | 15, 10, 7 | 0, 0, 0 | 35.1 s, 34.6 s, 50.3 s |
+| As it is | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.1 s, 3.2 s, 3.1 s |
+| Database rules dropped | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.0 s, 3.0 s, 3.5 s |
+| Locks removed | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 35, 34, 32 | 3.4 s, 3.2 s, 3.3 s |
+| Both removed | **9, 11, 9** | 1, 4, 3 | 9, 11, 9 | 0, 0, 0 | 35.3 s, 40.2 s, 38.5 s |
 
 Either layer is enough. "Both removed" is the version most people write first: read the counter, check it in Java, write it
-back. How much it breaks is luck: in my other runs it was between 0 and 13 orders of 300. It is also slow, because riders are
+back. How much it breaks is luck: in my other runs it was between 0 and 16 orders of 300. It is also slow, because riders are
 kept busy with orders that already belong to somebody else.
 
 Why keep both, if one is enough? The locks give a rider a clear answer at once. The database rules hold when a later
@@ -81,8 +82,8 @@ read the app offers 12 times.
 
 | | Empty | One million old orders |
 |---|---|---|
-| Food ready to rider accepted, p50 / p95 | 0.7 s / 1.0 s | 0.8 s / 1.0 s |
-| Slowest of 33 different reads, 100 orders per page | | 43 ms |
+| Food ready to rider accepted, p50 / p95 | 0.7 s / 1.0 s | 0.7 s / 1.0 s |
+| Slowest of 33 different reads, 100 orders per page | | 29 ms |
 | Big tables read from start to end by the app | | none |
 | Audit of the whole history, 13 rules | | 17 s, nothing broken |
 
@@ -97,9 +98,9 @@ two servers, PostgreSQL and Redis. Every customer has an own order on the way an
 
 | Customers | Watching | Refused with 503 | Positions that arrived | From rider to screen, p50 / p99 | Other requests, p99 | Other requests that failed |
 |---|---|---|---|---|---|---|
-| 1,000 | 1,000 | 0 | 7,000 of 7,000 | 1 ms / 13 ms | 79 ms | 0 of 157 |
-| 4,000 | 4,000 | 0 | 28,000 of 28,000 | 1 ms / 6 ms | 10 ms | 0 of 158 |
-| 5,000 | 4,000 | 1,000 | 28,000 of 28,000 | 1 ms / 5 ms | 15 ms | 0 of 158 |
+| 1,000 | 1,000 | 0 | 7,000 of 7,000 | 1 ms / 33 ms | 95 ms | 0 of 156 |
+| 4,000 | 4,000 | 0 | 28,000 of 28,000 | 1 ms / 11 ms | 19 ms | 0 of 157 |
+| 5,000 | 4,000 | 1,000 | 28,000 of 28,000 | 1 ms / 3 ms | 13 ms | 0 of 157 |
 
 The times are without the way over the internet, because the riders and customers run on the same machine. With 4,000
 watching, all containers together needed 2.7 GB. The live machine has 4 GB, so 2,000 per server is the limit there. With twice the
@@ -116,10 +117,17 @@ admin, with one real order and one real rider so that it gets past the 404s.
 
 The first run took 20 seconds to find a 500 that my 111 checks had missed: `Content-Type: multipart/form-data` without a
 boundary, on every endpoint. It also found 405 answers without the `Allow` header and 14 places where the description was not
-exact. After the fixes: 23,130 requests, no 500, and every answer as described. It runs on every push.
+exact. After the fixes: 23,431 requests, no 500, and every answer as described. It runs on every push.
 
 Two of its checks are switched off. Other common spellings and empty filters are accepted on purpose, and "the total must be
 above 0" cannot be written into the description.
+
+## What do two security scanners say?
+
+CodeQL reads the Java code with GitHub's extended security rules: 0 findings. Trivy compares every library and system
+package with the public lists of known vulnerabilities. The first time it found 188, 10 of them critical, all in libraries and in the
+base image. Newer versions closed 180. The other 8 are fixed only in Spring 7 or Reactor 3.8, and need functions that
+this app does not use. [`.trivyignore.yaml`](../.trivyignore.yaml) names them with the reason for each. A new one makes the scan fail.
 
 ## Did a real order ever break a rule?
 

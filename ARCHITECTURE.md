@@ -54,7 +54,7 @@ An admin may do any step the state machine allows. Moving somebody else's order 
 
 Each layer was removed to see whether the other holds ([docs/proof.md](docs/proof.md)). Without any lock, PostgreSQL refused
 about 30 writes per rush and no order went wrong. Without the database rules, the locks alone kept it at zero. Without
-both, up to 16 of 300 orders went to two riders.
+both, 9 to 11 of 300 orders went to two riders.
 
 From "food is ready" to an accepted offer, on time and too late:
 
@@ -181,7 +181,7 @@ minutes that no tool returned.
 | Small JWT filter | Spring Security | Less to configure. No ready-made extras such as refresh tokens |
 | Redis pub/sub between servers | Redis Streams, sticky sessions | Nothing to clean up, and a lost message only costs 5 s, because it carries an id and never the state |
 | SSE | WebSocket | Traffic is one way. Browsers reconnect on their own |
-| Spring Boot 3.5 | Spring Boot 4 | 3.5 is what I could verify. Its free support has ended, so upgrading is the next step |
+| Spring Boot 3.5 | Spring Boot 4 | 3.5 is what I could verify. Its free support has ended, so upgrading is the next step. Until then newer libraries are set by hand, and [.trivyignore.yaml](.trivyignore.yaml) says why the 8 known holes that are left cannot be used here |
 | Client-sent item prices | Menu service | Menus are out of scope. Not safe for production |
 | Rule-based delay reasons | LLM | Same data, same answer |
 
