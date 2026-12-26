@@ -43,7 +43,7 @@ def sh(*command):
 
 
 def container(service):
-    return sh(*COMPOSE, "ps", "-q", service)
+    return sh(*COMPOSE, "ps", "-aq", service)
 
 
 def kill(*services):
