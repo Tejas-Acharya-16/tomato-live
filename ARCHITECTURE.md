@@ -52,6 +52,10 @@ An admin may do any step the state machine allows. Moving somebody else's order 
 3. The dispatcher locks the rider and counts load plus open offers before offering.
 4. Unique indexes and the CHECK constraint back this up if the code is ever wrong.
 
+Each layer was removed to see whether the other holds ([docs/proof.md](docs/proof.md)). Without any lock, PostgreSQL refused
+about 30 writes per rush and no order went wrong. Without the database rules, the locks alone kept it at zero. Without
+both, up to 8 of 300 orders went to two riders.
+
 From "food is ready" to an accepted offer, on time and too late:
 
 ```mermaid
