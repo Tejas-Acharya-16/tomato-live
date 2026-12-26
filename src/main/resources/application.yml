@@ -29,6 +29,8 @@ spring:
       fail-on-numbers-for-enums: true # otherwise {"status": 1} would mean ACCEPTED
 
 springdoc:
+  api-docs:
+    version: openapi_3_0 # 3.1 writes "or null" in a way that not every tool reads
   default-produces-media-type: application/json
   swagger-ui:
     path: /docs
