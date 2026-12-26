@@ -1,0 +1,19 @@
+# Known vulnerabilities that Trivy still finds, and why each cannot be used against this app.
+# The fixes need Spring 7 (Spring Boot 4) or Reactor 3.8, which is the next upgrade. Everything else is up to date.
+vulnerabilities:
+  - id: CVE-2026-47884
+    statement: Needs an XsltView. The app renders no views, it answers with JSON.
+  - id: CVE-2026-47890
+    statement: Needs view fragments sent over SSE. The streams here send JSON only.
+  - id: CVE-2026-59313
+    statement: Needs SSE from the functional web framework (RouterFunction). All endpoints are annotated controllers.
+  - id: CVE-2026-59281
+    statement: Needs form errors rendered into a page. There are no server-side pages.
+  - id: CVE-2026-59282
+    statement: Needs form fields bound to an object by their path. Bodies are JSON, read by Jackson.
+  - id: CVE-2026-47889
+    statement: Needs WebFlux on Jetty. This is Spring MVC on Tomcat.
+  - id: CVE-2026-47857
+    statement: Needs Flux.windowTimeout, which nothing here calls. Reactor is only here because the Redis client uses it.
+  - id: CVE-2026-47863
+    statement: Needs bufferTimeout, which nothing here calls.

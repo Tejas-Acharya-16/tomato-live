@@ -120,9 +120,10 @@ jobs:
           jq -r '.runs[].results[] | "\(.ruleId) \(.locations[0].physicalLocation | "\(.artifactLocation.uri):\(.region.startLine)") \(.message.text)"' codeql/*.sarif | tee codeql.txt
           echo "CodeQL: $(wc -l < codeql.txt) findings" | tee -a "$GITHUB_STEP_SUMMARY"
           docker build -q -t tomato-live .
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --quiet --scanners vuln,secret \
-            --severity MEDIUM,HIGH,CRITICAL --ignore-unfixed tomato-live | tee trivy.txt
-          grep -E "^Total|^Tests" trivy.txt | tee -a "$GITHUB_STEP_SUMMARY" || echo "Trivy: nothing"
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/repo" aquasec/trivy:latest image --quiet \
+            --scanners vuln,secret --severity MEDIUM,HIGH,CRITICAL --ignore-unfixed --ignorefile /repo/.trivyignore.yaml \
+            --exit-code 1 tomato-live
+          echo "Trivy: nothing apart from $(grep -c 'id:' .trivyignore.yaml) that cannot be used here, see .trivyignore.yaml" | tee -a "$GITHUB_STEP_SUMMARY"
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'
