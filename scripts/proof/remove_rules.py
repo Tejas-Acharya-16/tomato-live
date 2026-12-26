@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Removes one safety rule at a time from a copy of the code and runs all tests. Every time a test must fail.
-A test suite that stays green without a rule does not protect that rule.
+A test suite that stays green without a rule does not protect that rule. Every run gets an empty database, so that
+what one broken version leaves behind cannot make the next one fail.
 
     docker compose up -d postgres redis
     DB_PASSWORD=... python3 scripts/proof/remove_rules.py [--part 1/4]
-Needs Java 21 and Maven. About a minute per rule.
+Needs Java 21, Maven and psql. About a minute per rule.
 """
 import argparse
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -49,19 +51,36 @@ def main():
     part, parts = map(int, ap.parse_args().part.split("/"))
     copy = Path(tempfile.mkdtemp(prefix="proof-")) / "tomato-live"
     shutil.copytree(REPO, copy, ignore=shutil.ignore_patterns(".git", "target", "docs", "_to_delete"))
+    host, port = os.environ.get("DB_HOST", "localhost"), os.environ.get("DB_PORT", "5432")
+    redis = os.environ.get("REDIS_URL", "redis://localhost:6379")
+    env = {**os.environ, "PGPASSWORD": os.environ.get("DB_PASSWORD", "postgres"), "DB_URL": f"jdbc:postgresql://{host}:{port}/proof_rules"}
     unnoticed = []
     print("| Rule removed: now possible is ... | Noticed by |\n|---|---|", flush=True)
-    for name, path, rule, without in RULES[part - 1::parts]:
+    for number, (name, path, rule, without) in enumerate(RULES[part - 1::parts]):
         file = copy / CODE / path
         text = file.read_text()
         assert rule in text, f"the code has changed, this no longer fits: {name}"
         file.write_text(text.replace(rule, without, 1))
-        out = subprocess.run(os.environ.get("MVN_TEST", "mvn -B test").split(), cwd=copy, capture_output=True, text=True).stdout
+        subprocess.run(["psql", "-h", host, "-p", port, "-U", "postgres", "-q", "-c", "DROP DATABASE IF EXISTS proof_rules WITH (FORCE)",
+                        "-c", "CREATE DATABASE proof_rules"], env=env, check=True, stderr=subprocess.DEVNULL)
+        env["REDIS_URL"] = f"{redis}/{number % 16}"
+        with open(copy / "test.log", "w") as log:
+            tests = subprocess.Popen(os.environ.get("MVN_TEST", "mvn -B test").split(), cwd=copy, env=env, stdout=log,
+                                     stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                tests.wait(timeout=300)
+                endless = False
+            except subprocess.TimeoutExpired:
+                os.killpg(tests.pid, signal.SIGKILL)
+                endless = True
+        out = (copy / "test.log").read_text()
         file.write_text(text)
         if "COMPILATION ERROR" in out:
             raise SystemExit(f"{name}: does not compile\n{out[-2000:]}")
         failed = sorted(set(re.findall(r"ERROR]\s+(\w+Test\.\w+)", out)))
-        print(f"| {name} | {', '.join(f'`{t}`' for t in failed) or '**nobody**'} |", flush=True)
+        if endless:
+            failed.append("the tests, which no longer come to an end")
+        print(f"| {name} | {', '.join(failed) or '**nobody**'} |", flush=True)
         if not failed:
             unnoticed.append(name)
     raise SystemExit(f"no test noticed: {', '.join(unnoticed)}" if unnoticed else 0)
