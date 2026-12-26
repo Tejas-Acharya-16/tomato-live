@@ -3,7 +3,7 @@ name: proof
 on:
   workflow_dispatch:
     inputs:
-      only: { description: "locks, rules, repeat, million, viewers, chaos or all (without chaos)", default: all }
+      only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, chaos or all (without chaos)", default: all }
       minutes: { description: "how long chaos lasts", default: "300" }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
@@ -85,6 +85,44 @@ jobs:
           awk '/GiB/ {sub("GiB","",$1); x=$1*1024} /^[0-9.]+MiB/ {sub("MiB","",$1); x=$1} NF {t+=x; row=row "\n" sprintf("%6.0f MB %s",x,$NF)}
                !NF {if (t>m) {m=t; best=row}; t=0; row=""} END {print "Most memory of all containers together: " int(m) " MB" best}' memory.log | tee -a "$GITHUB_STEP_SUMMARY"
           docker compose --profile prod logs --no-color --tail 40 app app-2
+  # A tool that knows only the API description invents requests in every role.
+  fuzz:
+    if: contains(fromJSON('["all", "fuzz"]'), inputs.only)
+    runs-on: ubuntu-latest
+    services: *databases
+    env: { EVAL_ENABLED: "true", WEBHOOK_SECRET: proof-only, DEMO_PASSWORD: proof-only }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - run: |
+          mvn -B -q package -DskipTests
+          java -jar target/tomato-live.jar > app.log 2>&1 &
+          for i in $(seq 60); do curl -fs localhost:8080/health && break; sleep 2; done
+          pipx install schemathesis==4.36.5
+          python3 scripts/fuzz.py http://localhost:8080 --examples 1500 | tee -a "$GITHUB_STEP_SUMMARY"
+          ! grep -A20 "Unhandled error" app.log
+        shell: bash
+  # What two security scanners say: CodeQL about the code, Trivy about the libraries and the image.
+  scan:
+    if: contains(fromJSON('["all", "scan"]'), inputs.only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21, cache: maven }
+      - uses: github/codeql-action/init@v4
+        with: { languages: java-kotlin, build-mode: manual, queries: security-extended }
+      - run: mvn -B -q package -DskipTests
+      - uses: github/codeql-action/analyze@v4
+        with: { upload: never, output: codeql }
+      - run: |
+          jq -r '.runs[].results[] | "\(.ruleId) \(.locations[0].physicalLocation | "\(.artifactLocation.uri):\(.region.startLine)") \(.message.text)"' codeql/*.sarif | tee codeql.txt
+          echo "CodeQL: $(wc -l < codeql.txt) findings" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker build -q -t tomato-live .
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --quiet --scanners vuln,secret \
+            --severity MEDIUM,HIGH,CRITICAL --ignore-unfixed tomato-live | tee trivy.txt
+          grep -E "^Total|^Tests" trivy.txt | tee -a "$GITHUB_STEP_SUMMARY" || echo "Trivy: nothing"
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'
