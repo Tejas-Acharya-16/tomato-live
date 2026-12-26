@@ -2,6 +2,7 @@ package com.tomato.config;
 
 import com.tomato.auth.Role;
 import com.tomato.auth.UserService;
+import com.tomato.common.ApiException;
 import com.tomato.common.Point;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -25,7 +26,13 @@ public class DemoSeeder implements ApplicationRunner {
         Point bangalore = new Point(12.9716, 77.5946);
         for (Role role : Role.values()) {
             String email = role.name().toLowerCase() + "@demo.tomato";
-            if (!users.exists(email)) users.create(role, "Demo " + role, email, password, bangalore, 2);
+            if (users.exists(email)) continue;
+            try {
+                users.create(role, "Demo " + role, email, password, bangalore, 2);
+            } catch (ApiException e) {
+                // Two servers started at the same moment, and the other one was faster.
+                if (!e.code.equals("EMAIL_TAKEN")) throw e;
+            }
         }
     }
 }

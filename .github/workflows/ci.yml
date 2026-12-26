@@ -30,7 +30,7 @@ jobs:
           for port in 8080 8081; do
             for i in $(seq 1 60); do curl -fs localhost:$port/health && break; sleep 2; done
           done
-          python3 scripts/contract_check.py --track-from http://localhost:8081 || { tail -100 app.log app2.log; exit 1; }
+          python3 scripts/contract_check.py --track-from http://localhost:8081 || { tail -n 100 app.log app2.log; exit 1; }
           bash scripts/tour.sh http://localhost:8080 | tee tour.log; grep -q '"DELIVERED"' tour.log
           # One server is killed in the middle of 100 orders. Nobody may notice.
           docker run -d --network host -e DOMAIN=http://localhost:8000 -e UPSTREAMS="127.0.0.1:8080 127.0.0.1:8081" \
@@ -40,7 +40,7 @@ jobs:
           python3 scripts/simulate.py --riders 40 --orders 100 --seconds 40 http://localhost:8000
           # Thousands of requests invented by a tool that knows only the API description.
           pipx install schemathesis==4.36.5
-          python3 scripts/fuzz.py http://localhost:8080 --examples 200 || { tail -50 app.log; exit 1; }
+          python3 scripts/fuzz.py http://localhost:8080 --examples 200 || { tail -n 50 app.log; exit 1; }
           ! grep "Unhandled error" app.log
 
   # What a stranger does with a fresh clone: the commands of the README, nothing else.

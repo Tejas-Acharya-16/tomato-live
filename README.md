@@ -143,7 +143,7 @@ The brief's 50,000 orders a day are 0.6 a second on average; the 200 in 10 s are
 
 ## What broke on the way
 
-Six of the 33 faults that hostile testing found. [All of them](docs/findings.md).
+Six of the 34 faults that hostile testing found. [All of them](docs/findings.md).
 
 | Found | Cause | Fix |
 |---|---|---|
@@ -176,7 +176,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 | 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 | 26 Dec | Found that riders who had left still got offers, wrote the audit of the whole history, measured what the locks and the database rules are worth, shortened this README |
-| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description |
+| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
