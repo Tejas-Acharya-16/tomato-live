@@ -5,6 +5,7 @@ on:
     inputs:
       only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, redis, chaos or all (without the last two)", default: all }
       minutes: { description: "how long chaos and redis last", default: "300" }
+      app: { description: "redis: take the app from this older commit", default: "" }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
   locks:
@@ -134,13 +135,15 @@ jobs:
     env: { WEBHOOK_SECRET: proof-only }
     steps:
       - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
       - run: |
+          [ -z "${{ inputs.app }}" ] || git checkout -q "${{ inputs.app }}" -- src pom.xml
           sed -i 's/"80:80", "443:443"/"127.0.0.1:80:80", "127.0.0.1:443:443"/' docker-compose.yml
           ./deploy/setup.sh localhost > setup.log 2>&1 || { tail -50 setup.log; exit 1; }
       - run: python3 scripts/proof/redis_back.py --minutes ${{ inputs.minutes }} | tee redis.log
         shell: bash
       - if: always()
-        run: tail -6 redis.log | grep '^|\|address' >> "$GITHUB_STEP_SUMMARY"
+        run: tail -7 redis.log | grep '^|\|address' >> "$GITHUB_STEP_SUMMARY"
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'

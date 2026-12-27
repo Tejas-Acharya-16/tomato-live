@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Redis dies together with one server, and Docker starts both again. The two may come back with each other's
-address. How long does it take until each server reaches Redis again?
+"""Redis dies together with one server, and Docker starts both again. How long does it take until each server
+reaches Redis again? Sometimes the two come back with each other's address. In every second round that is forced:
+they are started in the order that gives Redis a new address.
 
 The rider's phone is asked directly at each server, without the load balancer, because that would hide a server
 that is still lost.
@@ -32,17 +33,26 @@ def address(service):
     return sh("sudo", "docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", container(service))
 
 
+def swap(victim):
+    """Docker gives a starting container the lowest free address. So the one with the higher address goes first."""
+    last = {name: int(address(name).rsplit(".", 1)[1]) for name in ("redis", victim)}
+    names = [container(name) for name in sorted(last, key=last.get, reverse=True)]
+    sh("sudo", "docker", "stop", "-t", "0", *names)
+    for name in names:
+        sh("sudo", "docker", "start", name)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minutes", type=float, default=15)
-    ap.add_argument("--limit", type=float, default=60, help="seconds that are still fine")
+    ap.add_argument("--limit", type=float, default=20, help="seconds that are still fine")
     args = ap.parse_args()
     rider = ask(8080, "/api/eval/actors", {"riders": 1, "restaurants": 1, "customers": 1})["riders"][0]
-    end, times, moved = time.time() + args.minutes * 60, {"killed": [], "survived": []}, 0
+    end, times, moved, rounds = time.time() + args.minutes * 60, {"moved": [], "same": [], "killed": []}, 0, 0
     while time.time() < end:
-        victim = random.choice(list(SERVERS))
+        victim, rounds = random.choice(list(SERVERS)), rounds + 1
         before = address("redis")
-        kill("redis", victim)
+        kill("redis", victim) if rounds % 2 else swap(victim)
         died, back = time.time(), {}
         while len(back) < 2 and time.time() - died < 900:
             for name, port in SERVERS.items():
@@ -57,7 +67,7 @@ def main():
         after = address("redis")
         moved += before != after
         for name in SERVERS:
-            times["killed" if name == victim else "survived"].append(back.get(name, 900))
+            times["killed" if name == victim else "moved" if before != after else "same"].append(back.get(name, 900))
         print(f"{time.strftime('%H:%M:%S')} {victim} and Redis killed, Redis {before} -> {after}: "
               + ", ".join(f"{name} back after {back.get(name, 900):.1f} s" for name in SERVERS), flush=True)
         if max(back.get(name, 900) for name in SERVERS) > 20:
@@ -67,11 +77,13 @@ def main():
         time.sleep(12)  # Docker waits longer and longer with a container that dies within 10 s
 
     print("\n| | Times | Typical | Slowest |\n|---|---|---|---|")
-    for who, name in (("survived", "The server that stayed up"), ("killed", "The server that was killed, start included")):
+    for who, name in (("same", "The server that stayed up, Redis has its old address"), ("moved", "The server that stayed up, Redis has a new address"),
+                      ("killed", "The server that was killed, start included")):
         t = sorted(times[who])
-        print(f"| {name} | {len(t)} | {t[len(t) // 2]:.1f} s | {t[-1]:.1f} s |")
+        if t:
+            print(f"| {name} | {len(t)} | {t[len(t) // 2]:.1f} s | {t[-1]:.1f} s |")
     print(f"\nRedis had a new address {moved} times.")
-    sys.exit(1 if max(max(t) for t in times.values()) > args.limit else 0)
+    sys.exit(1 if max(max(t) for t in times.values() if t) > args.limit else 0)
 
 
 if __name__ == "__main__":
