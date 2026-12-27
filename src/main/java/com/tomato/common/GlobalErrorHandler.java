@@ -2,6 +2,7 @@ package com.tomato.common;
 
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -22,13 +23,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.core.JacksonException.Reference;
-import tools.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy;
 import tools.jackson.databind.exc.MismatchedInputException;
 
 @RestControllerAdvice
 public class GlobalErrorHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalErrorHandler.class);
-    private static final SnakeCaseStrategy SNAKE_CASE = new SnakeCaseStrategy();
 
     public static Map<String, Object> body(String code, String message) {
         return Map.of("error", Map.of("code", code, "message", message));
@@ -48,11 +47,16 @@ public class GlobalErrorHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<Object> invalid(MethodArgumentNotValidException e) {
         String message = e.getBindingResult().getFieldErrors().stream()
-                .map(f -> SNAKE_CASE.translate(f.getField()) + " " + f.getDefaultMessage())
+                .map(f -> snakeCase(f.getField()) + " " + f.getDefaultMessage())
                 .sorted()
                 .reduce((a, b) -> a + "; " + b)
                 .orElse("Invalid request");
         return reply(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", message);
+    }
+
+    /** The name the client knows: restaurantId is restaurant_id in the JSON. */
+    private static String snakeCase(String field) {
+        return field.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
     }
 
     /** Says which field is wrong, but never repeats what was sent. */
