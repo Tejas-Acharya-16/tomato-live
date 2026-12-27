@@ -1,4 +1,4 @@
-import { $ } from './common.js';
+import { $, narrow } from './common.js';
 import './attacks.js';
 import './ops.js';
 import './proof.js';
@@ -16,6 +16,7 @@ async function start(demo) {
   for (const part of ['#steps', '#tickets', '#answer', '#bill']) $(part).replaceChildren();
   $('#rush').textContent = demo === rush ? 'The dinner rush is on' : 'Start the dinner rush';
   $('#rush').disabled = demo === rush;
+  $('.stage').classList.toggle('one', demo === oneOrder);
   clearLine();
   if (demo === rush) emptyBill();
   try {
@@ -33,8 +34,13 @@ async function start(demo) {
   }
 }
 
-$('#rush').addEventListener('click', () => start(rush));
-$('#one').addEventListener('click', () => start(oneOrder));
+function play(demo) {
+  start(demo);
+  if (narrow()) $('.rail').scrollIntoView(); // on a phone the buttons stand below the map
+}
+
+$('#rush').addEventListener('click', () => play(rush));
+$('#one').addEventListener('click', () => play(oneOrder));
 
 const command = `curl -X POST ${location.origin}/api/auth/login \\
   -H 'Content-Type: application/json' \\

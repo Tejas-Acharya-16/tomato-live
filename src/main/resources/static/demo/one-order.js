@@ -1,5 +1,5 @@
 // One order from payment to doorstep, with every call to the server written out.
-import { $, accept, api, clearMap, drive, follow, metres, must, newKey, nextOffer, pin, ping, plain, setStatus, sleep, ticket } from './common.js';
+import { $, accept, api, clearMap, drive, follow, metres, must, narrow, newKey, nextOffer, pin, ping, plain, setStatus, sleep, ticket } from './common.js';
 import { pass } from './line.js';
 
 class Stopped extends Error {}
@@ -14,7 +14,12 @@ function step(title) {
   item.className = 'doing';
   item.innerHTML = '<h2></h2><ul></ul>';
   item.querySelector('h2').textContent = title;
+  const before = $('#steps').lastElementChild?.getBoundingClientRect();
   $('#steps').append(item);
+  // The list grows out of a small screen. The page follows it, unless the visitor is reading something else.
+  if (!narrow() && before && before.bottom > 0 && before.top < innerHeight) {
+    requestAnimationFrame(() => item.scrollIntoView({ block: 'nearest' }));
+  }
   return {
     log(text) {
       const line = document.createElement('li');

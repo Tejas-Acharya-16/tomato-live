@@ -115,9 +115,13 @@ let pins = [];
 export function clearMap(...places) {
   pins.forEach(pin => pin.remove());
   pins = [];
-  // On a wide screen the text stands on the left part of the map, so the action goes to the right of it.
+  map?.invalidateSize();
+  // On a wide screen the text stands on the left part of the map and the order's panel at the bottom,
+  // so the action goes to the free part.
+  const height = $('#map').offsetHeight;
+  const free = $('.stage').classList.contains('one') ? Math.max(200, innerHeight - (innerWidth < 1200 ? 560 : 480)) : height - 60;
   map?.fitBounds(places.map(p => [p.lat, p.lng]), narrow() ? { padding: [26, 40] }
-      : { paddingTopLeft: [$('.counter').offsetWidth + 10, 60], paddingBottomRight: [70, 60] });
+      : { paddingTopLeft: [$('.counter').offsetWidth + 10, 60], paddingBottomRight: [70, height - free] });
 }
 
 /** kind: kitchen, door or rider. A rider takes the colour of the ticket they carry: fetching or coming. */
