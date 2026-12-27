@@ -1,6 +1,6 @@
 # Proof
 
-Seven experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
+Eight experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
 The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569) on 27 Dec 2026, where every log can be read.
 
 | Question | Short answer |
@@ -11,6 +11,7 @@ The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato
 | [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
 | [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 23,431 requests |
+| [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 846 failures, 59,640 of 59,640 orders delivered |
 | [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing in the code. 8 known holes in libraries, none can be used here |
 | [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 10,437 |
 
@@ -124,6 +125,34 @@ exact. After the fixes: 23,431 requests, no 500, and every answer as described. 
 
 Two of its checks are switched off. Other common spellings and empty filters are accepted on purpose, and "the total must be
 above 0" cannot be written into the description.
+
+## What survives hours of random failures?
+
+[`chaos.py`](../scripts/proof/chaos.py) runs the complete setup of the live link on one machine. In every round 120 orders and 40 riders
+meet a failure at a random moment. First every failure comes alone, then two or three follow each other. The clients behave like
+phones: without an answer they ask again. After each round
+- every order must be delivered, by exactly the rider who was told "yes, it is yours",
+- the server must still know everything that it answered with a 200,
+- the audit of the whole history must find no broken rule.
+
+[Four machines did this for two hours each](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407): 497 rounds, 846 failures, no round with a problem.
+
+| Failure in the middle of 120 orders | Times | Delivered | Longest time without any answer, typical / worst |
+|---|---|---|---|
+| One server killed | 26 | 3,120 of 3,120 | 1.0 s / 1.0 s |
+| One server frozen for 10 s | 28 | 3,360 of 3,360 | 1.0 s / 1.0 s |
+| One server replaced, as in a deploy | 25 | 3,000 of 3,000 | 1.0 s / 1.0 s |
+| Both servers killed at once | 24 | 2,880 of 2,880 | 9.2 s / 11.9 s |
+| PostgreSQL killed | 25 | 3,000 of 3,000 | 1.0 s / 10.4 s |
+| PostgreSQL frozen for 8 s | 26 | 3,120 of 3,120 | 7.9 s / 8.2 s |
+| Redis killed, all positions lost | 28 | 3,360 of 3,360 | 1.0 s / 3.9 s |
+| Redis frozen for 8 s | 24 | 2,880 of 2,880 | 1.0 s / 2.3 s |
+| Redis and one server killed | 26 | 3,120 of 3,120 | 1.0 s / 3.2 s |
+| Load balancer killed | 25 | 3,000 of 3,000 | 1.5 s / 1.5 s |
+| Two or three of these in a row | 240 | 28,800 of 28,800 | 5.8 s / 16.8 s |
+
+The riders ask once a second, so about 1 s means that nobody noticed. Everything stands still only while PostgreSQL or both servers
+are away. The test does not cover a disk that is lost: for that the next step is a standby database.
 
 ## What do two security scanners say?
 

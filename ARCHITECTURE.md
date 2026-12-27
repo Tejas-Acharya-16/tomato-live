@@ -145,6 +145,8 @@ minutes that no tool returned.
 
 ## When something fails
 
+Tested with [846 random failures](docs/proof.md#what-survives-hours-of-random-failures): all 59,640 orders were delivered.
+
 | Failure | What happens |
 |---|---|
 | A server is killed | Its open transactions roll back, so its jobs are still queued and the other server takes them. Requests go to the other server at once |

@@ -24,7 +24,8 @@ PostgreSQL and Redis.
 | No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 23,431 requests, no 500 and no answer that differs from the description |
 | Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569)) | 0 findings in the code. 8 known holes in libraries are left, with [the reason](.trivyignore.yaml) why each cannot be used here |
 | The tests can be trusted | [All 45 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
-| A server may die at any moment | One of the two live servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
+| Any part may die at any moment | [846 random failures](scripts/proof/chaos.py) in 8 machine hours ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407)): servers, PostgreSQL, Redis and load balancer killed or frozen, also several in a row | 59,640 of 59,640 orders delivered, each by the rider who was promised it |
+| Also on the live link | One of its two servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
 | A deploy goes unnoticed | The live link called without a pause while both servers were replaced ([`watch_deploy.sh`](scripts/watch_deploy.sh)) | 1,049 requests, 0 failed |
 
 More about each, with all numbers: **[docs/proof.md](docs/proof.md)**. You can start the experiments yourself in a fork: Actions, `proof`.
@@ -177,7 +178,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 | 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 | 26 Dec | Found that riders who had left still got offers, wrote the audit of the whole history, measured what the locks and the database rules are worth, shortened this README |
-| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 180 known holes in libraries and system packages |
+| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 180 known holes in libraries and system packages. Let random failures hit the whole setup for hours; the first tries found faults in the test, none in the app |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
