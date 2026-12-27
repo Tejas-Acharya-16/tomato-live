@@ -16,6 +16,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: maven }
+      # The same second source as in the Dockerfile. Only the download is repeated, never a test.
+      - run: mvn -B -q package -DskipTests || mvn -B -q -U -s deploy/google-maven.xml package -DskipTests
       - run: mvn -B verify
       # Starts the real jar twice and attacks it from outside. Orders are followed on the second server.
       - name: Contract and hostile-input check
