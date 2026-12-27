@@ -5,15 +5,15 @@ import org.apache.catalina.connector.Request;
 import org.apache.catalina.connector.Response;
 import org.apache.catalina.core.StandardHost;
 import org.apache.catalina.valves.ErrorReportValve;
-import org.springframework.boot.web.embedded.tomcat.TomcatServletWebServerFactory;
+import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 
 /**
- * Tomcat refuses some requests before Spring sees them, such as a URL with %00 in it. It would answer with an
- * HTML page, but an API has one error format.
+ * Some requests fail before a controller sees them: a URL with %00 in it, or an exception in a filter. Tomcat would
+ * answer with an HTML page, but an API has one error format.
  */
 public class JsonErrorValve extends ErrorReportValve {
     @Override

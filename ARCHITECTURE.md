@@ -145,7 +145,7 @@ minutes that no tool returned.
 
 ## When something fails
 
-Tested with [846 random failures](docs/proof.md#what-survives-hours-of-random-failures): all 59,640 orders were delivered.
+Tested with [860 random failures](docs/proof.md#what-survives-hours-of-random-failures): all 60,840 orders were delivered.
 
 | Failure | What happens |
 |---|---|
@@ -159,6 +159,7 @@ Tested with [846 random failures](docs/proof.md#what-survives-hours-of-random-fa
 | A rider's phone loses the network | After 20 s without a ping they are asked after all others, because an offer nobody reads costs the food 30 s. After 60 s they are offline |
 | A rider accepts but never comes | `GET /api/ops/delays` shows it. `POST /api/ops/orders/:id/reassign` finds another rider. A person decides, because a silent rider may be two minutes away |
 | A message between servers is lost | Every 5 s each server compares its watched orders with the database, in one query, and sends what it missed |
+| Redis or PostgreSQL comes back with a new address | Every server looks the address up again: connected within 2.3 s in [513 tries](docs/proof.md#does-a-server-find-a-database-that-has-moved) |
 | Redis is down when a server starts | The server starts, and subscribes as soon as Redis answers |
 | More customers want to watch than the memory allows | From 2,000 viewers on, a server answers the next one with 503, and that customer asks `GET /api/orders/:id` every few seconds instead. Orders, payments and dispatch do not notice |
 | A tracking client reads slowly | Pushes run on one virtual thread each and lock only their own order, so other orders are not delayed |
@@ -183,7 +184,7 @@ Tested with [846 random failures](docs/proof.md#what-survives-hours-of-random-fa
 | Small JWT filter | Spring Security | Less to configure. No ready-made extras such as refresh tokens |
 | Redis pub/sub between servers | Redis Streams, sticky sessions | Nothing to clean up, and a lost message only costs 5 s, because it carries an id and never the state |
 | SSE | WebSocket | Traffic is one way. Browsers reconnect on their own |
-| Spring Boot 3.5 | Spring Boot 4 | 3.5 is what I could verify. Its free support has ended, so upgrading is the next step. Until then newer libraries are set by hand, and [.trivyignore.yaml](.trivyignore.yaml) says why the 8 known holes that are left cannot be used here |
+| Jackson 2's defaults on Spring Boot 4 | Jackson 3's own defaults | Fields keep their order, so the hash that recognises a repeated order is the same before and after the upgrade |
 | Client-sent item prices | Menu service | Menus are out of scope. Not safe for production |
 | Rule-based delay reasons | LLM | Same data, same answer |
 

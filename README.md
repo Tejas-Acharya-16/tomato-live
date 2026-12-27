@@ -17,15 +17,16 @@ PostgreSQL and Redis.
 | Claim | How it was tested | Result |
 |---|---|---|
 | No order ever broke a rule | [`audit.sql`](scripts/audit.sql) works out from the raw history of the live link who carried what, and when. 13 rules, 26 Dec | 10,437 orders, 0 broken |
-| Two safety layers, and either one is enough | The same rush with the locks removed, the database rules dropped, and both ([GitHub run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569)) | With either layer 0 wrong; with neither 9, 11 and 9 orders of 300 went to two riders |
+| Two safety layers against giving an order to two riders | The same rush ten times with the locks removed, the database rules dropped, and both ([GitHub run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52066210507)) | With either layer 0 of 3,000 orders went to two riders; with neither 2 to 12 of every 300 |
 | Every rule has a test that guards it | [`remove_rules.py`](scripts/proof/remove_rules.py) takes 25 rules out of the code, one at a time | 25 of 25 caught by the test that belongs to it |
-| Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 29 ms |
+| Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 46 ms |
 | Success does not take it down | [5,000 customers](scripts/proof/viewers.py) want to watch their order at once, 1,000 more than the limit for 4 GB of memory | 4,000 watch, all 28,000 positions arrive, 1,000 get a clear 503, no other request fails |
-| No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 23,431 requests, no 500 and no answer that differs from the description |
-| Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569)) | 0 findings in the code. 8 known holes in libraries are left, with [the reason](.trivyignore.yaml) why each cannot be used here |
+| No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 22,623 requests, no 500 and no answer that differs from the description |
+| Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52066210507)) | 0 findings in the code, 0 known holes in libraries and system packages, no exceptions |
 | The tests can be trusted | [All 45 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
-| Any part may die at any moment | [846 random failures](scripts/proof/chaos.py) in 8 machine hours ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407)): servers, PostgreSQL, Redis and load balancer killed or frozen, also several in a row | 59,640 of 59,640 orders delivered, each by the rider who was promised it |
+| Any part may die at any moment | [860 random failures](scripts/proof/chaos.py) in 8 machine hours ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063853328)): servers, PostgreSQL, Redis and load balancer killed or frozen, also several in a row | 60,840 of 60,840 orders delivered, each by the rider who was promised it |
 | Also on the live link | One of its two servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
+| Even a new major version goes unnoticed | Spring Boot 3.5 replaced by 4.2 on a running system in the middle of 500 orders ([rehearsal](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52071103459)) | 500 of 500 found a rider, 0 requests failed, a retry of an older order got the same order back |
 | A deploy goes unnoticed | The live link called without a pause while both servers were replaced ([`watch_deploy.sh`](scripts/watch_deploy.sh)) | 1,049 requests, 0 failed |
 
 More about each, with all numbers: **[docs/proof.md](docs/proof.md)**. You can start the experiments yourself in a fork: Actions, `proof`.
@@ -90,7 +91,7 @@ curl localhost:8080/health
 |---|---|
 | See one order from payment to doorstep with nothing but curl | `WEBHOOK_SECRET=... bash scripts/tour.sh http://localhost:8080` |
 | Run the 45 tests | `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify` |
-| Check the contract and hostile input, 112 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
+| Check the contract and hostile input, 114 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
 | Let a tool invent thousands of requests | `pip install schemathesis && DEMO_PASSWORD=... python3 scripts/fuzz.py http://localhost:8080` |
 | Put on load: 100 moving riders, 300 orders | `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080` |
 | Send riders who ignore offers, accept too late or steal | `WEBHOOK_SECRET=... python3 scripts/odd_riders.py http://localhost:8080` |
@@ -145,12 +146,13 @@ The brief's 50,000 orders a day are 0.6 a second on average; the 200 in 10 s are
 
 ## What broke on the way
 
-Six of the 36 faults that hostile testing found. [All of them](docs/findings.md).
+Seven of the 39 faults that hostile testing found. [All of them](docs/findings.md).
 
 | Found | Cause | Fix |
 |---|---|---|
 | A second load test at the same place, 25 s after the first: p95 30.9 s instead of 1 s | The first test's riders had stopped answering but count as online for 60 s, and each was given 30 s to accept | Riders who missed four pings are asked after all others; p95 1.0 s in the same test |
 | With 9,000 customers watching one server, it answered nobody any more, payments included | Each stream holds one of Tomcat's 8,192 connections and 115 KB | 2,000 viewers per server. The next one gets a 503 and asks for the order every 3 s instead |
+| Redis and one server died together, and the other server could not find Redis any more: for up to 64 s, and with Spring Boot 4 for 10 minutes | Docker gave Redis a new address. Java remembers the old one for 30 s, the newer Redis client for as long as Docker's DNS allows, 600 s | Both ask again after 1 s: 2.3 s at worst in 451 tries. Found because 3 of 472 rounds of random failures went wrong |
 | With a million old orders, one list was fast five times and then took 1.9 s | After five calls PostgreSQL settles on one plan for every state, and that one cannot use the small index of open orders | The state is written into the query: 6 ms |
 | A rider with a valid token got a 401, about once in four restarts | The JWT library loads its JSON parts on first use, and two first requests at the same moment broke that. The filter called every exception "invalid token" | One thread loads them at startup, and only a bad token is a 401. 26 restarts under load without one |
 | The AI said "I cannot confirm it was delivered" for an order still in the kitchen | True, but a customer in a hurry reads "was delivered" | An answer that names a stage the order has not reached is replaced by the plain facts, and the prompt says so too |
@@ -178,7 +180,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 | 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 | 26 Dec | Found that riders who had left still got offers, wrote the audit of the whole history, measured what the locks and the database rules are worth, shortened this README |
-| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 180 known holes in libraries and system packages. Let random failures hit the whole setup for hours; the first tries found faults in the test, none in the app |
+| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 188 known holes in libraries and system packages, most of them by moving from Spring Boot 3.5 to 4.2. Let random failures hit the whole setup for hours, which showed that a server could look for Redis at an old address, and fixed that |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.

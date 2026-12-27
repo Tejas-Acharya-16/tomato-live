@@ -1,6 +1,5 @@
 package com.tomato.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.common.GlobalErrorHandler;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
@@ -13,6 +12,7 @@ import java.io.IOException;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /** No request to this API needs more than a few KB, so larger bodies are refused early. */
 @Component

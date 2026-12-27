@@ -3,8 +3,6 @@ package com.tomato.support;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
@@ -25,6 +23,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** The whole tool-calling conversation, over HTTP, against a stand-in for the model. */
 @SpringBootTest(properties = {"app.dispatch.enabled=false", "app.refunds.enabled=false", "app.llm.api-key=test-key"})
@@ -47,7 +47,7 @@ class SupportToolLoopTest {
         model.createContext("/chat/completions", exchange -> {
             JsonNode request = JSON.readTree(exchange.getRequestBody());
             received.add(request);
-            long toolsAnswered = request.path("messages").findValuesAsText("role").stream().filter("tool"::equals).count();
+            long toolsAnswered = request.path("messages").findValuesAsString("role").stream().filter("tool"::equals).count();
             String message = toolsAnswered >= toolsWanted.size()
                     ? "{\"role\":\"assistant\",\"content\":" + JSON.writeValueAsString(finalText) + "}"
                     : """
@@ -87,9 +87,9 @@ class SupportToolLoopTest {
         assertEquals(List.of("get_order_status"), answer.toolCalls());
         JsonNode messages = received.get(1).path("messages");
         assertEquals("keep-me", messages.path(2).path("tool_calls").path(0)
-                .path("extra_content").path("google").path("thought_signature").asText());
-        assertEquals("call_1", messages.path(3).path("tool_call_id").asText());
-        assertTrue(messages.path(3).path("content").asText().contains("\"status\":\"placed\""));
+                .path("extra_content").path("google").path("thought_signature").asString(""));
+        assertEquals("call_1", messages.path(3).path("tool_call_id").asString(""));
+        assertTrue(messages.path(3).path("content").asString("").contains("\"status\":\"placed\""));
     }
 
     @Test

@@ -3,6 +3,9 @@ server:
   forward-headers-strategy: native
 
 spring:
+  autoconfigure:
+    # Spring's own error page has another format. Without it JsonErrorValve answers what fails before a controller.
+    exclude: org.springframework.boot.webmvc.autoconfigure.error.ErrorMvcAutoConfiguration
   servlet:
     multipart:
       enabled: false # nobody uploads files here, and a broken multipart header would be a 500
@@ -22,11 +25,13 @@ spring:
       connect-timeout: 2s
       timeout: 2s # the default is 60 s: every request would hang if Redis stopped answering
   jackson:
+    use-jackson2-defaults: true # fields stay in the order they are written in, and null still means "not given"
     property-naming-strategy: SNAKE_CASE
     mapper:
       accept-case-insensitive-enums: true
-    deserialization:
-      fail-on-numbers-for-enums: true # otherwise {"status": 1} would mean ACCEPTED
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true # otherwise {"status": 1} would mean ACCEPTED
 
 springdoc:
   api-docs:

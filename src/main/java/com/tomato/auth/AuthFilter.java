@@ -1,6 +1,5 @@
 package com.tomato.auth;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.common.GlobalErrorHandler;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -11,6 +10,7 @@ import java.io.IOException;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /** Everything under /api needs a valid token, except the public endpoints listed here. */
 @Component

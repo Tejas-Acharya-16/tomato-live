@@ -135,7 +135,9 @@ def main():
     print("|---|---|---|---|---|---|")
     for name, rows in results.items():
         print(f"| {name} | " + " | ".join(", ".join(column) for column in zip(*rows)) + " |")
-    clean = all(row[:3] == ["0", "0", "0"] for name in ("as it is", "rules dropped", "locks removed") for row in results[name])
+    clean = all(row[:3] == ["0", "0", "0"] for name in ("as it is", "rules dropped") for row in results[name])
+    # The rules alone promise one thing: no order goes to two riders. They cannot see a counter that lost an update.
+    clean = clean and all(row[0] == "0" for row in results["locks removed"])
     raise SystemExit(0 if clean else 1)
 
 
