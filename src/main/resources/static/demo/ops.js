@@ -19,6 +19,10 @@ async function refresh() {
   ]);
 }
 
+// The lines are there from the start, so that nothing jumps when the first numbers arrive.
+printBill('#now', ['Riders online', 'Orders waiting for a rider', 'Ready to first offer, last hour, 95% within', 'The queue is behind by',
+  'Answers to this page from server-1', 'Answers to this page from server-2'].map(name => [name, '…']));
+
 let onScreen = false;
 new IntersectionObserver(entries => { onScreen = entries.at(-1).isIntersecting; }).observe($('.proof'));
 

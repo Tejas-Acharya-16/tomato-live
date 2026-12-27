@@ -157,3 +157,10 @@ $('#ask').addEventListener('submit', async event => {
       + `after reading ${data.tool_calls.map(name => name.replace('get_', '').replaceAll('_', ' ')).join(', ')}.`;
   answer.append(detail);
 });
+
+for (const question of document.querySelectorAll('.try button')) {
+  question.addEventListener('click', () => {
+    $('#question').value = question.textContent;
+    $('#ask').requestSubmit();
+  });
+}

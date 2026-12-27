@@ -48,6 +48,7 @@ button:active:enabled { scale: .96; }
 button.quiet { background: transparent; color: var(--ink); border-color: var(--ink); }
 button.quiet:hover:enabled { background: var(--ink); color: #fff; border-color: var(--ink); }
 button:disabled { opacity: .5; cursor: default; }
+#rush:disabled { opacity: 1; background: var(--steel); border-color: var(--steel); color: var(--ink); }
 
 /* First screen: the promise and the running count on the left, the city on the right, the mechanism below. */
 .stage { display: grid; grid-template-columns: minmax(430px, 27vw) 1fr; min-height: calc(100vh - 60px - 172px); }
@@ -79,7 +80,7 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 #steps h2 { font-size: 23px; font-weight: 700; margin-bottom: 3px; }
 #steps ul { list-style: none; padding: 0; font-size: 15.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
 
-.pass { display: flex; flex-direction: column; min-width: 0; background: var(--night); }
+.pass { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--night); }
 .rail { position: relative; z-index: 500; height: 134px; padding: 0 16px; background: linear-gradient(var(--steel-dark) 12px, var(--steel) 12px); }
 #tickets { display: flex; gap: 10px; list-style: none; padding: 4px 0 10px; overflow-x: auto; height: 100%; scrollbar-width: none; }
 #railHint { position: absolute; inset: 12px 20px 0; display: grid; place-content: center; text-align: center; font: 700 28px/1.05 var(--narrow); text-wrap: balance; }
@@ -99,8 +100,15 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 #map .leaflet-control-attribution { font: 12px/1.4 "Sofia Sans", system-ui, sans-serif; }
 /* The day map of OpenStreetMap, turned into an evening. */
 #map .leaflet-tile-pane { filter: grayscale(1) invert(.84) sepia(1) hue-rotate(196deg) saturate(1.55) brightness(.8) contrast(1.35); }
+.colours { position: absolute; z-index: 450; left: 0; bottom: 0; display: flex; gap: 14px; padding: 7px 12px; list-style: none; background: #fff; font-size: 14px; line-height: 1.2; }
+.colours li::before { content: ""; display: inline-block; width: 18px; height: 11px; margin-right: 6px; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.colours .fetching::before { background: var(--yellow-copy); }
+.colours .coming::before { background: var(--pink-copy); }
+.pass:has(#follow:not([hidden])) .colours { display: none; }
 .pin { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font: 700 15px/1 "Sofia Sans", system-ui, sans-serif; color: var(--ink); }
-.pin.kitchen { padding: 7px 10px; background: var(--tomato); color: #fff; }
+/* The sign stands above the kitchen, so that riders who wait there do not cover the name. */
+.pin.kitchen { padding: 7px 10px; background: var(--tomato); color: #fff; transform: translate(-50%, calc(-100% - 20px)); }
+.pin.kitchen::after { content: ""; position: absolute; top: 100%; left: calc(50% - 1px); width: 2px; height: 20px; background: var(--tomato); }
 .pin.door { width: 15px; height: 15px; border: 4px solid var(--pink-copy); border-radius: 50%; background: #fff; }
 .pin.rider { padding: 6px 10px; border-radius: 20px; background: #fff; transition: background-color .3s; }
 .pin.fetching { background: var(--yellow-copy); }
@@ -120,6 +128,8 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 #ask { display: flex; flex-wrap: wrap; gap: 8px; }
 #ask label { flex: 1 0 100%; font-size: 15px; color: var(--ink-soft); }
 #ask input { flex: 1; min-width: 0; font: inherit; padding: 11px 13px; border: 2px solid var(--steel-dark); border-radius: 4px; color: inherit; }
+.try { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 15px; color: var(--ink-soft); }
+.try button { padding: 8px 10px; border-width: 1px; font-size: 15px; font-weight: 400; }
 #answer { margin-top: 12px; max-width: 75ch; }
 #answer small { display: block; margin-top: 4px; font-size: 14.5px; color: var(--ink-soft); }
 
@@ -140,6 +150,27 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 #line strong { display: block; line-height: 1.2; }
 #line .how { display: block; font-size: 15px; line-height: 1.25; color: var(--ink-soft); }
 
+/* The same rush through four versions of the code. Each ticket is one order that went to two riders. */
+.without { padding: 64px var(--side) 40px; background: var(--steel-light); }
+.say { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 10px clamp(30px, 5vw, 90px); align-items: end; }
+.say h2 { font-size: clamp(44px, 4.6vw, 76px); line-height: .92; }
+.say p { max-width: 62ch; }
+#layers { display: grid; grid-template-columns: 1fr 1fr 1fr 2.1fr; gap: 3px 28px; list-style: none; padding: 0; margin-top: 34px; }
+#layers li { display: grid; grid-template-rows: subgrid; grid-row: span 4; align-content: start; } /* so that the numbers stand on one line */
+#layers h3 { font: 700 21px/1.1 "Sofia Sans", system-ui, sans-serif; }
+#layers p { padding-bottom: 14px; font-size: 15.5px; line-height: 1.3; color: var(--ink-soft); }
+#layers b { font: 800 84px/.8 var(--narrow); font-variant-numeric: tabular-nums; }
+#layers .broke b { color: var(--tomato); }
+.spike { /* the rail that the tickets hang on */
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 5px; margin-top: 13px; padding-top: 12px;
+  background: linear-gradient(var(--steel-dark) 8px, var(--steel) 8px 12px, transparent 12px);
+}
+.spike i { width: 17px; height: 25px; background: var(--tomato); clip-path: polygon(0 0, 100% 0, 100% 84%, 83% 100%, 67% 84%, 50% 100%, 33% 84%, 17% 100%, 0 84%); }
+.source { margin-top: 18px; font-size: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .fall i { animation: hang .3s cubic-bezier(.2, 0, 0, 1) backwards; animation-delay: calc(var(--n) * 9ms); }
+}
+
 /* Below: attack it, see the load test, use it. */
 .below { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr); gap: 40px clamp(30px, 5vw, 90px); padding: 64px var(--side); }
 .attacks > p { max-width: 56ch; margin: 10px 0 18px; }
@@ -159,9 +190,15 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 .proof .bill { margin-top: 18px; padding-top: 20px; }
 .proof .bill + h2 { margin-top: 44px; }
 .proof .bill div { padding: 5px 0; }
-.why { margin-top: 34px; }
-.why dt { font-weight: 700; }
-.why dd { margin: 2px 0 16px; }
+
+.hold { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 2.2fr); gap: 34px clamp(30px, 5vw, 90px); padding: 64px var(--side); background: #fff; }
+.numbers p { max-width: 38ch; margin-top: 20px; }
+.numbers b { display: block; font: 800 64px/.9 var(--narrow); font-variant-numeric: tabular-nums; }
+.why { display: grid; grid-template-columns: 1fr 1fr; gap: 26px clamp(24px, 3vw, 50px); align-content: start; }
+.why div { padding-top: 12px; border-top: 2px solid var(--ink); }
+.why dt { font-size: 19px; line-height: 1.2; font-weight: 700; }
+.why dd { margin-top: 4px; }
+.why a { white-space: nowrap; }
 
 .api { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(330px, 1fr); gap: 30px clamp(30px, 5vw, 90px); padding: 56px var(--side); background: var(--ink); color: #fff; }
 .api p { margin: 10px 0 16px; }
@@ -174,14 +211,15 @@ h1 { font-size: clamp(46px, 4.1vw, 74px); line-height: .92; margin-bottom: 14px;
 .logins dd { font-weight: 700; user-select: all; }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 30px; padding: 22px var(--side); background: #fff; font-size: 16px; }
+footer nav a { padding: 6px 0; }
 
 @media (max-width: 1100px) {
   #line { grid-template-columns: repeat(4, 1fr); row-gap: 20px; }
   #line li:nth-child(5) .track { display: none; }
-  .below, .api { grid-template-columns: minmax(0, 1fr); }
+  .below, .api, .hold, .say { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 860px) {
-  header nav a[href="#break"] { display: none; }
+  header nav a[href^="#"] { display: none; }
   nav { gap: 4px 18px; }
   h2 { font-size: 36px; }
   .stage { display: flex; flex-direction: column; min-height: 0; }
@@ -200,13 +238,21 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8p
   .pin { font-size: 13px; }
   .pin.rider { padding: 6px; }
   .pin.kitchen { padding: 5px 7px; font-size: 12px; }
+  .colours { order: 2; position: static; justify-content: center; padding: 9px 12px; }
   /* The line runs downwards. */
   #line { display: block; }
   #line li { grid-template-columns: 1fr auto; padding: 0 0 18px 30px; min-height: 66px; }
   #line b { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
   #line .track, #line li:nth-child(5) .track { display: block; inset: auto; left: 5px; bottom: 100%; top: auto; right: auto; width: 4px; height: calc(100% - 14px); }
   #line .track i { display: none; }
-  .below { padding-top: 44px; padding-bottom: 44px; }
+  .below, .hold, .without { padding-top: 44px; padding-bottom: 44px; }
+  /* Three empty rails side by side, then the full one over the whole width. */
+  #layers { grid-template-columns: repeat(3, 1fr); gap: 3px 14px; margin-top: 24px; }
+  #layers h3 { font-size: 18px; }
+  #layers p { font-size: 14.5px; }
+  #layers b { font-size: 64px; }
+  #layers .broke { grid-column: 1 / -1; margin-top: 26px; }
+  .why { grid-template-columns: minmax(0, 1fr); }
   #attacks li { grid-template-columns: 1fr 76px; }
   #attacks .stamp { grid-area: 2 / 1; justify-self: start; }
   #attacks button { grid-area: 1 / 2; }

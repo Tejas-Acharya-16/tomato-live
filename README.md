@@ -14,6 +14,8 @@ PostgreSQL and Redis.
 
 ## Do not take my word for it
 
+[![The same 6,000 orders through four versions of the code. With both safety layers, only the locks or only the database rules, no order goes to two riders. With neither, 122 do.](docs/without-safety.png)](docs/proof.md#what-are-the-locks-and-the-database-rules-worth)
+
 | Claim | How it was tested | Result |
 |---|---|---|
 | No order ever broke a rule | [`audit.sql`](scripts/audit.sql) works out from the raw history of the live link who carried what, and when. 13 rules, 27 Dec | 13,788 orders, 0 broken |
@@ -180,7 +182,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 | 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 | 26 Dec | Found that riders who had left still got offers, wrote the audit of the whole history, measured what the locks and the database rules are worth, shortened this README |
-| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 188 known holes in libraries and system packages, most of them by moving from Spring Boot 3.5 to 4.2. Let random failures hit the whole setup for hours, which showed that a server could look for Redis at an old address, and fixed that |
+| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 188 known holes in libraries and system packages, most of them by moving from Spring Boot 3.5 to 4.2. Let random failures hit the whole setup for hours, which showed that a server could look for Redis at an old address, and fixed that. Put the proof on the live page, next to the numbers of the final version |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.
