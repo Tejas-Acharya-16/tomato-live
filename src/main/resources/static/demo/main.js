@@ -28,7 +28,7 @@ async function start(demo) {
     $('#problem').hidden = false;
   }
   if (wanted()) {
-    $('#rush').textContent = 'Run the dinner rush again';
+    $('#rush').textContent = 'Run it again';
     $('#rush').disabled = false;
   }
 }

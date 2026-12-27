@@ -13,8 +13,8 @@ const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.len
 
 /** An empty bill, so that the page has something to say from the first moment. */
 export function emptyBill() {
-  printBill('#bill', [['Orders placed', `0 of ${ORDERS}`], ['Riders found', `0 of ${ORDERS}`], ['Delivered', `0 of ${ORDERS}`],
-    ['Trips with two orders at once', '0'], ['Food ready to rider accepted', 'not yet'], ['Orders given to two riders', '0', 'key']]);
+  printBill('#bill', [['orders given to two riders', '0', 'key'], ['Delivered', `0 of ${ORDERS}`],
+    ['Food ready to rider accepted', '…'], ['Trips with two orders at once', '0']]);
 }
 
 /** Runs until everything is delivered, or until {@code wanted()} says that the visitor chose something else. */
@@ -42,12 +42,10 @@ export async function rush(wanted) {
     const waits = all.filter(o => o.acceptedAt).map(o => (o.acceptedAt - o.readyAt) / 1000);
     const twice = all.filter(o => o.riders.size > 1).length;
     const lines = [
-      ['Orders placed', `${all.length} of ${ORDERS}`],
-      ['Riders found', `${waits.length} of ${ORDERS}`],
+      ['orders given to two riders', String(twice), 'key'],
       ['Delivered', `${all.filter(o => o.delivered).length} of ${ORDERS}`],
-      ['Trips with two orders at once', String(shared)],
-      ['Food ready to rider accepted', waits.length ? `${median(waits).toFixed(1)} s` : 'not yet'],
-      ['Orders given to two riders', String(twice), 'key']
+      ['Food ready to rider accepted', waits.length ? `${median(waits).toFixed(1)} s` : '…'],
+      ['Trips with two orders at once', String(shared)]
     ];
     if (failures.length) lines.push(['Calls that failed', String(failures.length)]);
     printBill('#bill', lines);
@@ -64,6 +62,7 @@ export async function rush(wanted) {
       headers: { 'Idempotency-Key': newKey() },
       body: { restaurant_id: restaurant.id, drop, total: Math.round(random(150, 700)) }
     }), 201);
+    if (!wanted()) return; // the visitor chose the other demo meanwhile, and its rail must stay clean
     const order = { id: data.id, restaurant, drop, riders: new Set(), paper: ticket(number, restaurant.name) };
     orders.set(order.id, order);
     count('placed');
@@ -114,7 +113,7 @@ export async function rush(wanted) {
       for (const order of load) {
         must(await setStatus(order, rider, 'PICKED_UP'), 200);
         order.paper.show('coming', `${rider.name} is on the way`);
-        order.door = pin(order.drop, '', 'door');
+        if (wanted()) order.door = pin(order.drop, '', 'door');
       }
       rider.pin.show('coming');
       for (const order of load) {
@@ -123,7 +122,7 @@ export async function rush(wanted) {
         rider.orders.splice(rider.orders.indexOf(order), 1);
         order.delivered = true;
         count('delivered');
-        order.door.remove();
+        order.door?.remove();
         order.paper.show('gone', 'Delivered');
         bill();
       }

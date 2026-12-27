@@ -103,18 +103,21 @@ export async function drive(rider, to, seconds) {
 }
 
 // The demo still works, without a map, if the map library cannot be loaded.
-const map = window.L ? L.map('map', { scrollWheelZoom: false, zoomSnap: 0.25 }).setView([12.9698, 77.7500], 14) : null;
+const map = window.L ? L.map('map', { scrollWheelZoom: false, zoomSnap: 0.25, zoomControl: false }).setView([12.9698, 77.7500], 14) : null;
 if (map) {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
       { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
 }
+if (map) L.control.zoom({ position: 'topright' }).addTo(map);
 if (map) new ResizeObserver(() => map.invalidateSize()).observe($('#map'));
 let pins = [];
 
 export function clearMap(...places) {
   pins.forEach(pin => pin.remove());
   pins = [];
-  map?.fitBounds(places.map(p => [p.lat, p.lng]), { padding: narrow() ? [26, 26] : [50, 40] });
+  // On a wide screen the text stands on the left part of the map, so the action goes to the right of it.
+  map?.fitBounds(places.map(p => [p.lat, p.lng]), narrow() ? { padding: [26, 40] }
+      : { paddingTopLeft: [$('.counter').offsetWidth + 10, 60], paddingBottomRight: [70, 60] });
 }
 
 /** kind: kitchen, door or rider. A rider takes the colour of the ticket they carry: fetching or coming. */
