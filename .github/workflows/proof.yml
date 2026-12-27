@@ -3,8 +3,8 @@ name: proof
 on:
   workflow_dispatch:
     inputs:
-      only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, chaos, upgrade or all (without the last two)", default: all }
-      minutes: { description: "how long chaos lasts", default: "300" }
+      only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, redis, chaos, upgrade or all (without the last two)", default: all }
+      minutes: { description: "how long chaos and redis last", default: "300" }
       from: { description: "the version that upgrade starts with", default: 3ed0d5d }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
@@ -167,6 +167,23 @@ jobs:
         shell: bash
       - if: failure()
         run: tail -n 30 deploy.log; docker compose --profile prod logs --no-color --tail 60 app app-2
+  # Redis and one server die together and may come back with each other's address. How long until both work again?
+  redis:
+    if: inputs.only == 'redis'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { machine: [1, 2, 3, 4] }
+    env: { WEBHOOK_SECRET: proof-only }
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          sed -i 's/"80:80", "443:443"/"127.0.0.1:80:80", "127.0.0.1:443:443"/' docker-compose.yml
+          ./deploy/setup.sh localhost > setup.log 2>&1 || { tail -50 setup.log; exit 1; }
+      - run: python3 scripts/proof/redis_back.py --minutes ${{ inputs.minutes }} | tee redis.log
+        shell: bash
+      - if: always()
+        run: tail -6 redis.log | grep '^|\|address' >> "$GITHUB_STEP_SUMMARY"
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'
