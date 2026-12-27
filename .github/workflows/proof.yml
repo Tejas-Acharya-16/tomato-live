@@ -3,8 +3,9 @@ name: proof
 on:
   workflow_dispatch:
     inputs:
-      only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, chaos or all (without chaos)", default: all }
+      only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, chaos, upgrade or all (without the last two)", default: all }
       minutes: { description: "how long chaos lasts", default: "300" }
+      from: { description: "the version that upgrade starts with", default: 3ed0d5d }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
   locks:
@@ -123,6 +124,49 @@ jobs:
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:latest image --quiet \
             --scanners vuln,secret --severity MEDIUM,HIGH,CRITICAL --ignore-unfixed --exit-code 1 tomato-live
           echo "Trivy: nothing" | tee -a "$GITHUB_STEP_SUMMARY"
+  # A running older version is replaced by this one in the middle of 500 orders. Default: the last one on Spring Boot 3.5.
+  upgrade:
+    if: inputs.only == 'upgrade'
+    runs-on: ubuntu-latest
+    env: { WEBHOOK_SECRET: proof-only, DEMO_PASSWORD: proof-only-1, FROM: "${{ inputs.from }}" }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - name: The older version, with data in it
+        run: |
+          git checkout -q "$FROM" && git log --oneline -1 && grep -A 2 starter-parent pom.xml | grep version
+          sed -i 's/"80:80", "443:443"/"127.0.0.1:80:80", "127.0.0.1:443:443"/' docker-compose.yml
+          ./deploy/setup.sh localhost > setup.log 2>&1 || { tail -n 50 setup.log; exit 1; }
+          for i in $(seq 60); do curl -skf https://localhost/health && break; sleep 2; done
+          docker compose --profile prod exec -T caddy cat /data/caddy/pki/authorities/local/root.crt | sudo tee /usr/local/share/ca-certificates/caddy.crt > /dev/null
+          sudo update-ca-certificates > /dev/null
+          python3 scripts/simulate.py --orders 100 --seconds 20 https://localhost
+          A=$(curl -s https://localhost/api/eval/actors -H 'Content-Type: application/json' -d '{"riders":1,"restaurants":1,"customers":1}')
+          echo "TOKEN=$(jq -r '.customers[0].token' <<< "$A")" >> "$GITHUB_ENV"
+          echo "BODY={\"restaurant_id\":\"$(jq -r '.restaurants[0].id' <<< "$A")\",\"items\":[{\"name\":\"Dosa\",\"qty\":2,\"price\":80.50}]}" >> "$GITHUB_ENV"
+      - name: This version on top, in the middle of 500 orders
+        run: |
+          order() { curl -s https://localhost/api/orders -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: across-versions' -H 'Content-Type: application/json' -d "$BODY" -w ' %{http_code}'; }
+          echo "before: $(order | cut -c1-120)"; BEFORE=$(order | jq -r '.id? // empty' 2> /dev/null | head -1)
+          git checkout -q -f $GITHUB_SHA && git log --oneline -1 && grep -A 2 starter-parent pom.xml | grep version
+          sed -i 's/"80:80", "443:443"/"127.0.0.1:80:80", "127.0.0.1:443:443"/' docker-compose.yml
+          python3 scripts/simulate.py --orders 500 --seconds 300 https://localhost > rush.log 2>&1 & rush=$!
+          sleep 5
+          bash scripts/watch_deploy.sh https://localhost bash -c './deploy/setup.sh localhost > deploy.log 2>&1' | tee watch.log
+          wait $rush; cat rush.log
+          # The token and the idempotency key from the older version must still work, with the same order as the answer.
+          AFTER=$(order | jq -r '.id? // empty' 2> /dev/null | head -1); echo "same key before $BEFORE, after $AFTER"
+          [ -n "$BEFORE" ] && [ "$BEFORE" = "$AFTER" ]
+          grep -q 'failed: 0$' watch.log && grep -q 'orders assigned: 500/500' rush.log && grep -q 'errors: none' rush.log
+        shell: bash
+      - name: Contract check and audit on the upgraded system
+        run: |
+          python3 scripts/contract_check.py --base https://localhost --slow | tail -n 3
+          docker compose exec -T postgres psql -U postgres tomato -qtA < scripts/audit.sql | tee audit.log
+          ! grep -v '^---' audit.log | grep -v '|0$'
+        shell: bash
+      - if: failure()
+        run: tail -n 30 deploy.log; docker compose --profile prod logs --no-color --tail 60 app app-2
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'
