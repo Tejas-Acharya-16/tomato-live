@@ -3,9 +3,9 @@ name: proof
 on:
   workflow_dispatch:
     inputs:
-      only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, redis, chaos or all (without the last two)", default: all }
-      minutes: { description: "how long chaos and redis last", default: "300" }
-      app: { description: "redis: take the app from this older commit", default: "" }
+      only: { description: "locks, rules, repeat, million, viewers, fuzz, scan, address, chaos or all (without the last two)", default: all }
+      minutes: { description: "how long chaos and address last", default: "300" }
+      app: { description: "address: take the app from this older commit", default: "" }
 jobs:
   # The same rush with the locks removed, the database rules dropped, and both.
   locks:
@@ -125,13 +125,13 @@ jobs:
             --scanners vuln,secret --severity MEDIUM,HIGH,CRITICAL --ignore-unfixed --ignorefile /repo/.trivyignore.yaml \
             --exit-code 1 tomato-live
           echo "Trivy: nothing apart from $(grep -c 'id:' .trivyignore.yaml) that cannot be used here, see .trivyignore.yaml" | tee -a "$GITHUB_STEP_SUMMARY"
-  # Redis and one server die together and may come back with each other's address. How long until both work again?
-  redis:
-    if: inputs.only == 'redis'
+  # Redis or PostgreSQL dies together with one server, and the two come back with each other's address.
+  address:
+    if: inputs.only == 'address'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix: { machine: [1, 2, 3, 4] }
+      matrix: { part: [redis, postgres], machine: [1, 2] }
     env: { WEBHOOK_SECRET: proof-only }
     steps:
       - uses: actions/checkout@v5
@@ -140,10 +140,10 @@ jobs:
           [ -z "${{ inputs.app }}" ] || { rm -rf src; git checkout -q "${{ inputs.app }}" -- src pom.xml; git status --short; }
           sed -i 's/"80:80", "443:443"/"127.0.0.1:80:80", "127.0.0.1:443:443"/' docker-compose.yml
           ./deploy/setup.sh localhost > setup.log 2>&1 || { tail -50 setup.log; exit 1; }
-      - run: python3 scripts/proof/redis_back.py --minutes ${{ inputs.minutes }} | tee redis.log
+      - run: python3 scripts/proof/new_address.py ${{ matrix.part }} --minutes ${{ inputs.minutes }} | tee address.log
         shell: bash
       - if: always()
-        run: tail -7 redis.log | grep '^|\|address' >> "$GITHUB_STEP_SUMMARY"
+        run: tail -7 address.log | grep '^|\|had a new' >> "$GITHUB_STEP_SUMMARY"
   # The setup of the live link on one machine, with a random failure in every round. At night it runs for hours.
   chaos:
     if: inputs.only == 'chaos'
