@@ -3,6 +3,9 @@ server:
   forward-headers-strategy: native
 
 spring:
+  autoconfigure:
+    # Spring's own error page has another format. Without it JsonErrorValve answers what fails before a controller.
+    exclude: org.springframework.boot.webmvc.autoconfigure.error.ErrorMvcAutoConfiguration
   servlet:
     multipart:
       enabled: false # nobody uploads files here, and a broken multipart header would be a 500
