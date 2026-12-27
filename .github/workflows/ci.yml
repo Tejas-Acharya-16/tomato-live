@@ -40,7 +40,7 @@ jobs:
           python3 scripts/simulate.py --riders 40 --orders 100 --seconds 40 http://localhost:8000
           # Thousands of requests invented by a tool that knows only the API description.
           pipx install schemathesis==4.36.5
-          python3 scripts/fuzz.py http://localhost:8080 --examples 200 || { tail -n 50 app.log; exit 1; }
+          python3 scripts/fuzz.py http://localhost:8080 --examples 200 || { grep -A 12 "Unhandled error" app.log | head -n 60; exit 1; }
           ! grep "Unhandled error" app.log
 
   # What a stranger does with a fresh clone: the commands of the README, nothing else.

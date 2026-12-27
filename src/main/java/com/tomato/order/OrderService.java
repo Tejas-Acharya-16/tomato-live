@@ -194,10 +194,11 @@ public class OrderService {
             }
         }
         if (total.signum() == 0 && body.total() != null) total = money(body.total(), "total");
+        total = total.setScale(2, RoundingMode.HALF_UP); // before the check: 0.001 is above 0 and still nothing to pay
         if (total.signum() <= 0 || total.compareTo(MAX_AMOUNT) > 0) {
             throw invalid("Send items as [{\"name\",\"qty\",\"price\"}], or a total; the order total must be above 0 and at most 1000000");
         }
-        return total.setScale(2, RoundingMode.HALF_UP);
+        return total;
     }
 
     /**

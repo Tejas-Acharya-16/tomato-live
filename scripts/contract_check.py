@@ -251,6 +251,8 @@ def order_checks():
     check("M2", "an order without items is 400", is_error(s, b, 400), (s, b))
     s, b = place(customer, restaurant, items=[{"qty": 1, "price": -5}])
     check("M2", "negative price is 400", is_error(s, b, 400), (s, b))
+    s, b = place(customer, restaurant, items=[{"name": "Crumb", "qty": 1, "price": 0.001}])
+    check("M2", "a price that rounds to nothing is 400", is_error(s, b, 400), (s, b))
 
     s, b = status(a, restaurant, "ACCEPTED")
     check("M6", "cannot accept before payment", is_error(s, b, 409), (s, b))

@@ -90,7 +90,7 @@ curl localhost:8080/health
 |---|---|
 | See one order from payment to doorstep with nothing but curl | `WEBHOOK_SECRET=... bash scripts/tour.sh http://localhost:8080` |
 | Run the 45 tests | `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify` |
-| Check the contract and hostile input, 111 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
+| Check the contract and hostile input, 112 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
 | Let a tool invent thousands of requests | `pip install schemathesis && DEMO_PASSWORD=... python3 scripts/fuzz.py http://localhost:8080` |
 | Put on load: 100 moving riders, 300 orders | `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080` |
 | Send riders who ignore offers, accept too late or steal | `WEBHOOK_SECRET=... python3 scripts/odd_riders.py http://localhost:8080` |
@@ -145,7 +145,7 @@ The brief's 50,000 orders a day are 0.6 a second on average; the 200 in 10 s are
 
 ## What broke on the way
 
-Six of the 35 faults that hostile testing found. [All of them](docs/findings.md).
+Six of the 36 faults that hostile testing found. [All of them](docs/findings.md).
 
 | Found | Cause | Fix |
 |---|---|---|
