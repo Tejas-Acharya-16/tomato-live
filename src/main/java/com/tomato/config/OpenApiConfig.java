@@ -1,7 +1,5 @@
 package com.tomato.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import io.swagger.v3.core.jackson.ModelResolver;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -22,6 +20,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.converter.HttpMessageConverters;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import tools.jackson.databind.ObjectMapper;
 
 @Configuration
 public class OpenApiConfig {
@@ -35,9 +34,8 @@ public class OpenApiConfig {
 
     /** Makes the documented field names match the wire format (snake_case). */
     @Bean
-    ModelResolver modelResolver() {
-        // The documentation library still works with Jackson 2, the rest of the app with Jackson 3.
-        return new ModelResolver(new ObjectMapper().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE));
+    ModelResolver modelResolver(ObjectMapper mapper) {
+        return new ModelResolver(mapper);
     }
 
     /** The documentation library brings a YAML parser along, and Spring then accepts YAML bodies. This API speaks JSON. */

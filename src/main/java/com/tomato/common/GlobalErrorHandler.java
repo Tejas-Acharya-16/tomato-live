@@ -28,6 +28,7 @@ import tools.jackson.databind.exc.MismatchedInputException;
 @RestControllerAdvice
 public class GlobalErrorHandler {
     private static final Logger log = LoggerFactory.getLogger(GlobalErrorHandler.class);
+    private static final SnakeCaseStrategy SNAKE_CASE = new SnakeCaseStrategy();
 
     public static Map<String, Object> body(String code, String message) {
         return Map.of("error", Map.of("code", code, "message", message));
@@ -47,7 +48,7 @@ public class GlobalErrorHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<Object> invalid(MethodArgumentNotValidException e) {
         String message = e.getBindingResult().getFieldErrors().stream()
-                .map(f -> SnakeCaseStrategy.INSTANCE.translate(f.getField()) + " " + f.getDefaultMessage())
+                .map(f -> SNAKE_CASE.translate(f.getField()) + " " + f.getDefaultMessage())
                 .sorted()
                 .reduce((a, b) -> a + "; " + b)
                 .orElse("Invalid request");
