@@ -1,8 +1,5 @@
 package com.tomato.common;
 
-import com.fasterxml.jackson.databind.JsonMappingException.Reference;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy;
-import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Map;
@@ -17,13 +14,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.web.ErrorResponse;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import tools.jackson.core.JacksonException.Reference;
+import tools.jackson.databind.PropertyNamingStrategies.SnakeCaseStrategy;
+import tools.jackson.databind.exc.MismatchedInputException;
 
 @RestControllerAdvice
 public class GlobalErrorHandler {
@@ -59,7 +59,7 @@ public class GlobalErrorHandler {
     ResponseEntity<Object> unreadable(HttpMessageNotReadableException e) {
         String message = "The body is missing or is not valid JSON";
         if (e.getCause() instanceof MismatchedInputException wrong) {
-            String field = wrong.getPath().stream().map(Reference::getFieldName).filter(Objects::nonNull)
+            String field = wrong.getPath().stream().map(Reference::getPropertyName).filter(Objects::nonNull)
                     .collect(Collectors.joining("."));
             Class<?> wanted = wrong.getTargetType();
             message = (field.isEmpty() ? "The body" : field) + (wanted != null && wanted.isEnum()

@@ -1,9 +1,5 @@
 package com.tomato.support;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
@@ -26,6 +22,11 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 @Service
 public class SupportService {
@@ -84,7 +85,7 @@ public class SupportService {
                     return answer(text, order, delay, called, "llm");
                 }
                 log.warn("Discarded an ungrounded LLM answer for order {}: {}", order.id(), text);
-            } catch (IOException e) {
+            } catch (IOException | JacksonException e) { // down, too slow, or an answer that is not JSON
                 log.warn("LLM unavailable: {}", e.getMessage());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -105,13 +106,13 @@ public class SupportService {
         for (int round = 0; round <= TOOLS.size(); round++) {
             JsonNode reply = chat(messages, deadline);
             JsonNode calls = reply.path("tool_calls");
-            if (calls.isEmpty()) return reply.path("content").asText("");
+            if (calls.isEmpty()) return reply.path("content").asString("");
             messages.add(reply); // echoed unchanged; some models attach signatures that must come back
             for (JsonNode call : calls) {
-                String name = call.path("function").path("name").asText();
+                String name = call.path("function").path("name").asString("");
                 called.add(name);
                 messages.addObject().put("role", "tool")
-                        .put("tool_call_id", call.path("id").asText())
+                        .put("tool_call_id", call.path("id").asString(""))
                         .put("content", runTool(name, order, delay, minutes));
             }
         }

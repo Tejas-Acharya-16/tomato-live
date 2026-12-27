@@ -1,13 +1,10 @@
 package com.tomato.payment;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.common.ApiException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
@@ -18,6 +15,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 @Tag(name = "Payments")
@@ -54,10 +54,10 @@ public class PaymentController {
         JsonNode data;
         try {
             JsonNode body = json.readTree(rawBody);
-            eventId = body.path("id").asText("");
-            type = body.path("type").asText("");
+            eventId = body.path("id").asString("");
+            type = body.path("type").asString("");
             data = body.path("data");
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw ApiException.badRequest("BAD_REQUEST", "Body is not valid JSON");
         }
         if (eventId.isBlank()) throw ApiException.badRequest("VALIDATION_FAILED", "id is required");
@@ -66,8 +66,8 @@ public class PaymentController {
         UUID orderId;
         BigDecimal amount;
         try {
-            orderId = UUID.fromString(data.path("order_id").asText());
-            amount = new BigDecimal(data.path("amount").asText());
+            orderId = UUID.fromString(data.path("order_id").asString(""));
+            amount = new BigDecimal(data.path("amount").asString(""));
         } catch (IllegalArgumentException e) {
             throw ApiException.badRequest("VALIDATION_FAILED", "data.order_id and data.amount are required");
         }

@@ -1,7 +1,5 @@
 package com.tomato.demo;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.auth.AuthUser;
 import com.tomato.auth.JwtService;
 import com.tomato.auth.Role;
@@ -28,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Backs the demo page. The page itself uses the normal API; these two calls supply what a browser
@@ -122,8 +121,7 @@ public class DemoController {
 
     /** Sends one signed payment event through the real webhook, then sends the same event again. */
     @PostMapping("/pay/{orderId}")
-    Map<String, Object> pay(@RequestAttribute("user") AuthUser user, @PathVariable UUID orderId)
-            throws JsonProcessingException {
+    Map<String, Object> pay(@RequestAttribute("user") AuthUser user, @PathVariable UUID orderId) {
         user.require(Role.CUSTOMER);
         // Only customers made here may use the stand-in provider, so no other order can be marked paid with it.
         if (!redis.hasKey(CUSTOMER_KEY + user.id())) throw ApiException.forbidden();

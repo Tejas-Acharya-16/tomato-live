@@ -22,11 +22,13 @@ spring:
       connect-timeout: 2s
       timeout: 2s # the default is 60 s: every request would hang if Redis stopped answering
   jackson:
+    use-jackson2-defaults: true # fields stay in the order they are written in, and null still means "not given"
     property-naming-strategy: SNAKE_CASE
     mapper:
       accept-case-insensitive-enums: true
-    deserialization:
-      fail-on-numbers-for-enums: true # otherwise {"status": 1} would mean ACCEPTED
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true # otherwise {"status": 1} would mean ACCEPTED
 
 springdoc:
   api-docs:

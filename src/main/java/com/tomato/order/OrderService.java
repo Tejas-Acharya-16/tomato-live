@@ -1,8 +1,6 @@
 package com.tomato.order;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.auth.AuthUser;
 import com.tomato.auth.Role;
 import com.tomato.common.ApiException;
@@ -24,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class OrderService {
@@ -108,7 +107,7 @@ public class OrderService {
 
     private Created replay(Order order, String hash) {
         if (!order.requestHash().equals(hash)) {
-            throw new ApiException(HttpStatus.UNPROCESSABLE_ENTITY, "IDEMPOTENCY_KEY_REUSED",
+            throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "IDEMPOTENCY_KEY_REUSED",
                     "This Idempotency-Key was already used with a different body");
         }
         return new Created(order, false);
@@ -222,11 +221,7 @@ public class OrderService {
     }
 
     private String write(Object value) {
-        try {
-            return json.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException(e);
-        }
+        return json.writeValueAsString(value);
     }
 
     private String hash(NewOrder body) {

@@ -1,6 +1,5 @@
 package com.tomato.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomato.auth.AuthUser;
 import com.tomato.common.GlobalErrorHandler;
 import com.tomato.common.RateLimiter;
@@ -14,6 +13,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import tools.jackson.databind.ObjectMapper;
 
 /** Requests per minute, only on the endpoints that are costly or guessable. */
 @Component
