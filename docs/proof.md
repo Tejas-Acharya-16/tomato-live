@@ -1,17 +1,18 @@
 # Proof
 
-Nine experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
+Ten experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
 The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569) on 27 Dec 2026, where every log can be read.
 
 | Question | Short answer |
 |---|---|
-| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Either one is enough. Without both, about 10 of 300 orders go to two riders |
+| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Each one alone keeps every order with one rider. Without both, @BOTH@ of 300 orders go to two |
 | [Does a test guard every rule?](#does-a-test-guard-every-rule) | 25 of 25 |
 | [Do the tests always say the same?](#do-the-tests-always-say-the-same) | 60 of 60 runs |
 | [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
 | [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 23,431 requests |
 | [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 846 failures, 59,640 of 59,640 orders delivered |
+| [Does a server find a database that has moved?](#does-a-server-find-a-database-that-has-moved) | Now within 2.3 s. Before, it took up to 10 minutes |
 | [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing |
 | [Can a running system get a new major version?](#can-a-running-system-get-a-new-major-version) | Yes, in the middle of 500 orders, without one failed request |
 | [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 10,437 |
@@ -20,21 +21,19 @@ The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato
 
 Two layers keep an order from going to two riders: row locks and one-statement updates in the code, and two unique
 indexes and a CHECK in the database. [`remove_locks.py`](../scripts/proof/remove_locks.py) sends the same rush, 300 orders in
-10 s for 100 riders on two servers, to four versions of the code. Three rounds each:
+10 s for 100 riders on two servers, to four versions of the code. Ten rounds each, 3,000 orders:
 
-| Version | Orders given to two riders | Riders over capacity | Wrong counters | Writes refused by PostgreSQL | Food ready to accepted, p95 |
-|---|---|---|---|---|---|
-| As it is | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.1 s, 3.2 s, 3.1 s |
-| Database rules dropped | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 3.0 s, 3.0 s, 3.5 s |
-| Locks removed | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 35, 34, 32 | 3.4 s, 3.2 s, 3.3 s |
-| Both removed | **9, 11, 9** | 1, 4, 3 | 9, 11, 9 | 0, 0, 0 | 35.3 s, 40.2 s, 38.5 s |
+@LOCKS@
 
-Either layer is enough. "Both removed" is the version most people write first: read the counter, check it in Java, write it
-back. How much it breaks is luck: in my other runs it was between 0 and 16 orders of 300. It is also slow, because riders are
-kept busy with orders that already belong to somebody else.
+The locks alone get everything right. The rules alone keep the main promise, one order for one rider, but a rider's counter
+can go wrong: two changes read the same old value, and the later one overwrites the earlier. No index can see that.
+"Both removed" is the version most people write first: read the counter, check it in Java, write it back. It is also slow,
+because riders are kept busy with orders that already belong to somebody else.
 
-Why keep both, if one is enough? The locks give a rider a clear answer at once. The database rules hold when a later
-change to the code gets the locks wrong.
+Why keep both? The locks keep the counters right and give a rider a clear answer at once. The rules hold the main
+promise even when a later change to the code gets the locks wrong.
+
+After three rounds I had written here that either layer is enough. With ten rounds that turned out to be too much said.
 
 ## Does a test guard every rule?
 
@@ -157,6 +156,29 @@ In the same night, the version without the last fixes went through [five hours o
 
 The riders ask once a second, so about 1 s means that nobody noticed. Everything stands still only while PostgreSQL or both servers
 are away. The test does not cover a disk that is lost: for that the next step is a standby database.
+
+## Does a server find a database that has moved?
+
+The first run of the failures above on Spring Boot 4.2 [was not clean](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52045859020): in 3 of 472 rounds, 4 of 56,640 orders
+were not delivered within 4 minutes. The slow rounds came in groups, and most groups began when Redis and one server had been
+killed together. Docker gives a starting container the lowest free address, so the two can swap addresses. The other server
+kept asking the old address. It still took orders from the dispatch queue, but could not find riders for them.
+
+[`new_address.py`](../scripts/proof/new_address.py) forces such a swap again and again and asks each server directly, without the load balancer
+that would hide it. How long until the server that stayed up is connected again:
+
+| | New addresses | Typical | Slowest |
+|---|---|---|---|
+| Redis, Spring Boot 3.5, [before the fix](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063851082) | 77 | 18 s | 64 s |
+| Redis, Spring Boot 4.2, [before the fix](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063848785) | 7 | 606 s | 607 s |
+| Redis, now ([one](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52061476790), [two](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52061479085)) | 451 | 0.7 s | 2.3 s |
+| PostgreSQL, [now](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063906268) | 62 | 1.0 s | 1.3 s |
+
+Why 606 s? The newer Redis client looks addresses up by itself and remembers them for as long as the DNS server allows.
+Docker's says 600 s. Java's own lookup remembers for 30 s. Now both ask again after 1 s.
+
+Spring Boot 3.5 had the fault too, but its runs of random failures were called clean: every order arrived in the end, and nobody had
+looked at the rounds of 80 to 104 s. Since then a round of more than 75 s counts as a finding.
 
 ## What do two security scanners say?
 
