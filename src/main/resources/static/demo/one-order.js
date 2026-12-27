@@ -18,7 +18,7 @@ function step(title) {
   $('#steps').append(item);
   // The list grows out of a small screen. The page follows it, unless the visitor is reading something else.
   if (!narrow() && before && before.bottom > 0 && before.top < innerHeight) {
-    requestAnimationFrame(() => item.scrollIntoView({ block: 'nearest' }));
+    item.scrollIntoView({ block: 'nearest' });
   }
   return {
     log(text) {

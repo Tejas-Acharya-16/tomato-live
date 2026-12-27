@@ -8,9 +8,9 @@ PostgreSQL and Redis.
 
 **[Live demo](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)** · **[API docs](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com/docs)** · **[Design notes](ARCHITECTURE.md)** · **[Proof](docs/proof.md)**
 
-[![The demo page. First a dinner rush on a map: 30 orders placed, 30 delivered, 0 given to two riders. Then nine attacks on the API, each stamped Held](docs/demo.gif)](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)
+[![The demo page. First a dinner rush on a map: 30 orders placed, 30 delivered, 0 given to two riders. Then the same orders without the safety layers: 122 went to two riders. Then nine attacks on the API, each stamped Held](docs/demo.gif)](https://tomato-live-01605010.indiasouthcentral.cloudapp.azure.com)
 
-<sub>One dinner rush, then "Run all nine" attacks. Filmed on a test machine running this repo with two servers, played about three times faster. Map data © OpenStreetMap contributors.</sub>
+<sub>One dinner rush, the test without the safety layers, then "Run all nine" attacks. Filmed on a test machine with two servers, played about three times faster. Map data © OpenStreetMap contributors.</sub>
 
 ## Do not take my word for it
 
