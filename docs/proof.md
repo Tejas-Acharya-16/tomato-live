@@ -11,11 +11,11 @@ The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato
 | [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
 | [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 25,516 requests |
-| [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 860 failures, 60,840 of 60,840 orders delivered |
+| [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 1,304 failures, 90,480 of 90,480 orders delivered |
 | [Does a server find a database that has moved?](#does-a-server-find-a-database-that-has-moved) | Now within 2.3 s. Before, it took up to 10 minutes |
 | [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing |
 | [Can a running system get a new major version?](#can-a-running-system-get-a-new-major-version) | Yes, in the middle of 500 orders, without one failed request |
-| [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 10,437 |
+| [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 13,788 |
 
 ## What are the locks and the database rules worth?
 
@@ -141,28 +141,28 @@ phones: without an answer they ask again. After each round
 - the server must still know everything that it answered with a 200,
 - the audit of the whole history must find no broken rule.
 
-[Four machines did this for two hours each](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063853328): 507 rounds, 860 failures, no round with a problem. The slowest round took 64 s.
+[Four machines did this for three hours each](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076576420): 754 rounds, 1,304 failures, no round with a problem. The slowest round took 62 s.
 Without a failure it is about 46 s.
 
 | Failure in the middle of 120 orders | Times | Delivered | Longest time without any answer, typical / worst |
 |---|---|---|---|
-| One server killed | 27 | 3,240 of 3,240 | 1.0 s / 1.0 s |
-| One server frozen for 10 s | 27 | 3,240 of 3,240 | 1.0 s / 1.0 s |
-| One server replaced, as in a deploy | 27 | 3,240 of 3,240 | 1.0 s / 1.0 s |
-| Both servers killed at once | 26 | 3,120 of 3,120 | 9.2 s / 10.7 s |
-| PostgreSQL killed | 27 | 3,240 of 3,240 | 1.0 s / 1.5 s |
-| PostgreSQL frozen for 8 s | 27 | 3,240 of 3,240 | 7.3 s / 8.3 s |
-| Redis killed, all positions lost | 27 | 3,240 of 3,240 | 1.0 s / 1.3 s |
-| Redis frozen for 8 s | 27 | 3,240 of 3,240 | 1.0 s / 2.3 s |
-| Redis and one server killed | 25 | 3,000 of 3,000 | 1.0 s / 1.3 s |
-| Load balancer killed | 27 | 3,240 of 3,240 | 1.5 s / 1.5 s |
-| Two or three of these in a row | 240 | 28,800 of 28,800 | 1.7 s / 15.1 s |
+| One server killed | 39 | 4,680 of 4,680 | 1.0 s / 1.0 s |
+| One server frozen for 10 s | 38 | 4,560 of 4,560 | 1.0 s / 1.0 s |
+| One server replaced, as in a deploy | 40 | 4,800 of 4,800 | 1.0 s / 1.0 s |
+| Both servers killed at once | 39 | 4,680 of 4,680 | 9.1 s / 11.1 s |
+| PostgreSQL killed | 40 | 4,800 of 4,800 | 1.0 s / 1.5 s |
+| PostgreSQL frozen for 8 s | 40 | 4,800 of 4,800 | 7.4 s / 8.2 s |
+| Redis killed, all positions lost | 39 | 4,680 of 4,680 | 1.0 s / 1.3 s |
+| Redis frozen for 8 s | 40 | 4,800 of 4,800 | 1.0 s / 2.2 s |
+| Redis and one server killed | 40 | 4,800 of 4,800 | 1.0 s / 1.1 s |
+| Load balancer killed | 39 | 4,680 of 4,680 | 1.5 s / 1.5 s |
+| Two or three of these in a row | 360 | 43,200 of 43,200 | 2.5 s / 17.0 s |
 
 The riders ask once a second, so about 1 s means that nobody noticed. Everything stands still only while PostgreSQL or both servers
 are away. The test does not cover a disk that is lost: for that the next step is a standby database.
 
-This is the fourth long run. Two on Spring Boot 3.5 also delivered every order ([497 rounds](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407), [1,230 rounds](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52000114667)).
-The third did not, and what it found is next.
+This is the fifth long run. Two on Spring Boot 3.5 also delivered every order ([497 rounds](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407), [1,230 rounds](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52000114667)).
+The third, on 4.2, did not, and what it found is next. The fourth, with the fix, was clean ([507 rounds](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063853328)).
 
 ## Does a server find a database that has moved?
 
@@ -211,7 +211,7 @@ a moment both versions work side by side on the same tables, queue and messages.
 ## Did a real order ever break a rule?
 
 [`audit.sql`](../scripts/audit.sql) reads the whole history of a database and works out again who carried what, and when. It does
-not use the counters of the app. On the live link, 26 Dec 2026, with every load test, killed server and deploy so far in it:
+not use the counters of the app. On the live link, 27 Dec 2026, with every load test, killed server and deploy so far in it:
 
 | Rule | Broken |
 |---|---|
@@ -229,5 +229,5 @@ not use the counters of the app. On the live link, 26 Dec 2026, with every load 
 | The dispatch queue is more than a minute behind | 0 |
 | A rider's counter does not match the orders in hand | 0 |
 
-Looked at: 10,437 orders, 10,256 offers, 9,835 accepts. The same script finds the damage in the "both removed" version
+Looked at: 13,788 orders, 13,633 offers, 13,097 accepts. The same script finds the damage in the "both removed" version
 above, so it can tell the difference.

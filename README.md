@@ -16,7 +16,7 @@ PostgreSQL and Redis.
 
 | Claim | How it was tested | Result |
 |---|---|---|
-| No order ever broke a rule | [`audit.sql`](scripts/audit.sql) works out from the raw history of the live link who carried what, and when. 13 rules, 26 Dec | 10,437 orders, 0 broken |
+| No order ever broke a rule | [`audit.sql`](scripts/audit.sql) works out from the raw history of the live link who carried what, and when. 13 rules, 27 Dec | 13,788 orders, 0 broken |
 | Two safety layers against giving an order to two riders | The same rush 20 times with the locks removed, the database rules dropped, and both ([GitHub run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076549341)) | With either layer 0 of 6,000 orders went to two riders; with neither 122 did |
 | Every rule has a test that guards it | [`remove_rules.py`](scripts/proof/remove_rules.py) takes 25 rules out of the code, one at a time | 25 of 25 caught by the test that belongs to it |
 | Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 42 ms |
@@ -24,10 +24,10 @@ PostgreSQL and Redis.
 | No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 25,516 requests, no 500 and no answer that differs from the description |
 | Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076549341)) | 0 findings in the code, 0 known holes in libraries and system packages, no exceptions |
 | The tests can be trusted | [All 45 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
-| Any part may die at any moment | [860 random failures](scripts/proof/chaos.py) in 8 machine hours ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063853328)): servers, PostgreSQL, Redis and load balancer killed or frozen, also several in a row | 60,840 of 60,840 orders delivered, each by the rider who was promised it |
+| Any part may die at any moment | [1,304 random failures](scripts/proof/chaos.py) in 8 machine hours ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076576420)): servers, PostgreSQL, Redis and load balancer killed or frozen, also several in a row | 90,480 of 90,480 orders delivered, each by the rider who was promised it |
 | Also on the live link | One of its two servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
 | Even a new major version goes unnoticed | Spring Boot 3.5 replaced by 4.2 on a running system in the middle of 500 orders ([rehearsal](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52071103459)) | 500 of 500 found a rider, 0 requests failed, a retry of an older order got the same order back |
-| A deploy goes unnoticed | The live link called without a pause while both servers were replaced ([`watch_deploy.sh`](scripts/watch_deploy.sh)) | 1,049 requests, 0 failed |
+| A deploy goes unnoticed | The live link called without a pause while both servers were replaced ([`watch_deploy.sh`](scripts/watch_deploy.sh)) | 607 requests, 0 failed |
 
 More about each, with all numbers: **[docs/proof.md](docs/proof.md)**. You can start the experiments yourself in a fork: Actions, `proof`.
 
@@ -112,7 +112,7 @@ Request bodies, tracking messages and paging: [docs/api.md](docs/api.md).
 
 ## Feature status
 
-Everything below works on the live link (one Azure VM, 2 vCPU, 4 GB, two app servers), checked on 25 and 26 Dec 2026.
+Everything below works on the live link (one Azure VM, 2 vCPU, 4 GB, two app servers), checked on 25 to 27 Dec 2026.
 
 | Item | How it was checked |
 |---|---|
@@ -133,12 +133,12 @@ Everything below works on the live link (one Azure VM, 2 vCPU, 4 GB, two app ser
 
 | What | Result |
 |---|---|
-| 300 orders over 120 s, 100 moving riders | 300 of 300, food ready to rider accepted p50 0.8 s, p95 1.0 s |
+| 300 orders over 120 s, 100 moving riders | 300 of 300, food ready to rider accepted p50 0.7 s, p95 1.0 s |
 | The server's part of that, food ready to first offer (`latency.sql`) | p50 0.01 s, p95 0.01 s. The rest is the test riders, who look once a second |
 | 200 orders within 10 s, as many as the riders can carry | 200 of 200 in three runs, p95 1.1 s |
-| 300 orders within 10 s, 100 more than the riders can carry | 300 of 300 in three runs, p95 3.4 s, 3.4 s and, right after a restart, 5.9 s |
-| 300 orders, one of the two servers killed after a minute | 300 of 300, 0 errors seen by clients, p95 1.3 s, the server back after 9 s |
-| Seven kinds of misbehaving riders (`odd_riders.py`) | every order that could find a rider found exactly one; all 30 late and 940 stolen accepts refused |
+| 300 orders within 10 s, 100 more than the riders can carry | 300 of 300 in three runs, p95 3.3 s |
+| 300 orders, one of the two servers killed after a minute | 300 of 300, 0 errors seen by clients, p95 1.0 s, the server back after 9 s |
+| Seven kinds of misbehaving riders (`odd_riders.py`) | every order that could find a rider found exactly one; all 32 late and 943 stolen accepts refused |
 | Location pings per second, sent from the same 2 cores | 3,858 and 4,318 in two runs of 60 s, p99 under 56 ms. 10,000 riders send 2,000 |
 | Machine rebooted without warning | back in 22 s by itself |
 

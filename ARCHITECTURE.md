@@ -145,7 +145,7 @@ minutes that no tool returned.
 
 ## When something fails
 
-Tested with [860 random failures](docs/proof.md#what-survives-hours-of-random-failures): all 60,840 orders were delivered.
+Tested with [1,304 random failures](docs/proof.md#what-survives-hours-of-random-failures): all 90,480 orders were delivered.
 
 | Failure | What happens |
 |---|---|
