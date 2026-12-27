@@ -1,16 +1,16 @@
 # Proof
 
 Ten experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
-The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52066210507) on 27 Dec 2026, where every log can be read.
+The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076549341) on 27 Dec 2026, where every log can be read.
 
 | Question | Short answer |
 |---|---|
-| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Each one alone keeps every order with one rider. Without both, 2 to 12 of 300 orders go to two |
+| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Each one alone keeps every order with one rider. Without both, 122 of 6,000 orders go to two |
 | [Does a test guard every rule?](#does-a-test-guard-every-rule) | 25 of 25 |
 | [Do the tests always say the same?](#do-the-tests-always-say-the-same) | 60 of 60 runs |
 | [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
-| [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 22,623 requests |
+| [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 25,516 requests |
 | [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 860 failures, 60,840 of 60,840 orders delivered |
 | [Does a server find a database that has moved?](#does-a-server-find-a-database-that-has-moved) | Now within 2.3 s. Before, it took up to 10 minutes |
 | [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing |
@@ -21,14 +21,15 @@ The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato
 
 Two layers keep an order from going to two riders: row locks and one-statement updates in the code, and two unique
 indexes and a CHECK in the database. [`remove_locks.py`](../scripts/proof/remove_locks.py) sends the same rush, 300 orders in
-10 s for 100 riders on two servers, to four versions of the code. Ten rounds each, 3,000 orders:
+10 s for 100 riders on two servers, to four versions of the code. Ten rounds in [one run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52066210507) and ten in
+[another](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076549341), so 6,000 orders for each version:
 
 | Version | Orders given to two riders | Riders over capacity | Wrong counters | Writes refused by PostgreSQL | Food ready to accepted, p95, typical round |
 |---|---|---|---|---|---|
-| As it is | 0 | 0 | 0 | 0 | 3.2 s |
-| Database rules dropped | 0 | 0 | 0 | 0 | 3.2 s |
-| Locks removed | 0 | 0 | 1, in 1 of 10 rounds | 336, 24 to 50 per round | 3.3 s |
-| Both removed | **72, 2 to 12 per round** | 19, 0 to 5 per round | 71, 2 to 12 per round | 0 | 40.5 s |
+| As it is | 0 | 0 | 0 | 0 | 3.1 s |
+| Database rules dropped | 0 | 0 | 0 | 0 | 3.1 s |
+| Locks removed | 0 | 0 | 1, in 1 of 20 rounds | 604, 22 to 50 per round | 3.1 s |
+| Both removed | **122, 0 to 12 per round** | 33, 0 to 5 per round | 120, 0 to 12 per round | 0 | 33.7 s |
 
 The locks alone get everything right. The rules alone keep the main promise, one order for one rider, but a rider's counter
 can go wrong: two changes read the same old value, and the later one overwrites the earlier. No index can see that.
@@ -38,7 +39,7 @@ because riders are kept busy with orders that already belong to somebody else.
 Why keep both? The locks keep the counters right and give a rider a clear answer at once. The rules hold the main
 promise even when a later change to the code gets the locks wrong.
 
-After three rounds I had written here that either layer is enough. With ten rounds that turned out to be too much said.
+After three rounds I had written here that either layer is enough. The first of these twenty showed that this was too much said.
 
 ## Does a test guard every rule?
 
@@ -88,8 +89,8 @@ read the app offers 12 times.
 
 | | Empty | One million old orders |
 |---|---|---|
-| Food ready to rider accepted, p50 / p95 | 0.8 s / 1.0 s | 0.7 s / 1.0 s |
-| Slowest of 33 different reads, 100 orders per page | | 46 ms |
+| Food ready to rider accepted, p50 / p95 | 0.6 s / 1.0 s | 0.8 s / 1.0 s |
+| Slowest of 33 different reads, 100 orders per page | | 42 ms |
 | Big tables read from start to end by the app | | none |
 | Audit of the whole history, 13 rules | | 21 s, nothing broken |
 
@@ -104,9 +105,9 @@ two servers, PostgreSQL and Redis. Every customer has an own order on the way an
 
 | Customers | Watching | Refused with 503 | Positions that arrived | From rider to screen, p50 / p99 | Other requests, p99 | Other requests that failed |
 |---|---|---|---|---|---|---|
-| 1,000 | 1,000 | 0 | 7,000 of 7,000 | 1 ms / 136 ms | 83 ms | 0 of 155 |
-| 4,000 | 4,000 | 0 | 28,000 of 28,000 | 1 ms / 41 ms | 25 ms | 0 of 155 |
-| 5,000 | 4,000 | 1,000 | 28,000 of 28,000 | 1 ms / 7 ms | 55 ms | 0 of 156 |
+| 1,000 | 1,000 | 0 | 7,000 of 7,000 | 1 ms / 10 ms | 26 ms | 0 of 156 |
+| 4,000 | 4,000 | 0 | 28,000 of 28,000 | 1 ms / 9 ms | 37 ms | 0 of 156 |
+| 5,000 | 4,000 | 1,000 | 28,000 of 28,000 | 1 ms / 4 ms | 13 ms | 0 of 157 |
 
 The times are without the way over the internet, because the riders and customers run on the same machine. With 4,000
 watching, all containers together needed 2.9 GB. The live machine has 4 GB, so 2,000 per server is the limit there. With twice the
@@ -126,7 +127,7 @@ admin, with one real order and one real rider so that it gets past the 404s.
 
 The first run took 20 seconds to find a 500 that my own checks had missed: `Content-Type: multipart/form-data` without a
 boundary, on every endpoint. It also found 405 answers without the `Allow` header and 14 places where the description was not
-exact. After the fixes: 22,623 requests, no 500, and every answer as described. It runs on every push.
+exact. After the fixes: 25,516 requests, no 500, and every answer as described. It runs on every push.
 
 Two of its checks are switched off. Other common spellings and empty filters are accepted on purpose, and "the total must be
 above 0" cannot be written into the description.

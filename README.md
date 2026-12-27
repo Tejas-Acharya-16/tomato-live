@@ -17,12 +17,12 @@ PostgreSQL and Redis.
 | Claim | How it was tested | Result |
 |---|---|---|
 | No order ever broke a rule | [`audit.sql`](scripts/audit.sql) works out from the raw history of the live link who carried what, and when. 13 rules, 26 Dec | 10,437 orders, 0 broken |
-| Two safety layers against giving an order to two riders | The same rush ten times with the locks removed, the database rules dropped, and both ([GitHub run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52066210507)) | With either layer 0 of 3,000 orders went to two riders; with neither 2 to 12 of every 300 |
+| Two safety layers against giving an order to two riders | The same rush 20 times with the locks removed, the database rules dropped, and both ([GitHub run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076549341)) | With either layer 0 of 6,000 orders went to two riders; with neither 122 did |
 | Every rule has a test that guards it | [`remove_rules.py`](scripts/proof/remove_rules.py) takes 25 rules out of the code, one at a time | 25 of 25 caught by the test that belongs to it |
-| Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 46 ms |
+| Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 42 ms |
 | Success does not take it down | [5,000 customers](scripts/proof/viewers.py) want to watch their order at once, 1,000 more than the limit for 4 GB of memory | 4,000 watch, all 28,000 positions arrive, 1,000 get a clear 503, no other request fails |
-| No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 22,623 requests, no 500 and no answer that differs from the description |
-| Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52066210507)) | 0 findings in the code, 0 known holes in libraries and system packages, no exceptions |
+| No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 25,516 requests, no 500 and no answer that differs from the description |
+| Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52076549341)) | 0 findings in the code, 0 known holes in libraries and system packages, no exceptions |
 | The tests can be trusted | [All 45 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
 | Any part may die at any moment | [860 random failures](scripts/proof/chaos.py) in 8 machine hours ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063853328)): servers, PostgreSQL, Redis and load balancer killed or frozen, also several in a row | 60,840 of 60,840 orders delivered, each by the rider who was promised it |
 | Also on the live link | One of its two servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
