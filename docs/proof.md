@@ -151,6 +151,9 @@ phones: without an answer they ask again. After each round
 | Load balancer killed | 25 | 3,000 of 3,000 | 1.5 s / 1.5 s |
 | Two or three of these in a row | 240 | 28,800 of 28,800 | 5.8 s / 16.8 s |
 
+In the same night, the version without the last fixes went through [five hours on each machine](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52000114667):
+2,133 failures, 147,600 of 147,600 orders delivered, at worst 21.9 s without any answer.
+
 The riders ask once a second, so about 1 s means that nobody noticed. Everything stands still only while PostgreSQL or both servers
 are away. The test does not cover a disk that is lost: for that the next step is a standby database.
 
