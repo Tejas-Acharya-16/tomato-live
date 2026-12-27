@@ -14,12 +14,9 @@ function step(title) {
   item.className = 'doing';
   item.innerHTML = '<h2></h2><ul></ul>';
   item.querySelector('h2').textContent = title;
-  const before = $('#steps').lastElementChild?.getBoundingClientRect();
   $('#steps').append(item);
   // The list grows out of a small screen. The page follows it, unless the visitor is reading something else.
-  if (!narrow() && before && before.bottom > 0 && before.top < innerHeight) {
-    item.scrollIntoView({ block: 'nearest' });
-  }
+  if (!narrow() && $('.stage').getBoundingClientRect().bottom > innerHeight / 2) item.scrollIntoView({ block: 'nearest' });
   return {
     log(text) {
       const line = document.createElement('li');

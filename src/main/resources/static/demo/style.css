@@ -265,7 +265,7 @@ footer nav a { padding: 6px 0; }
   h2 { font-size: 36px; }
   .stage { display: flex; flex-direction: column; min-height: 0; padding-bottom: 26px; }
   .counter { display: contents; }
-  .counter > * { margin-left: 18px; margin-right: 18px; }
+  .counter > * { margin-left: 18px; margin-right: 18px; overflow-anchor: none; } /* the map stays in place while the list below it grows */
   h1 { font-size: 54px; margin-top: 16px; margin-bottom: 12px; }
   .lead { margin-bottom: 18px; }
   .rail { order: 1; }
