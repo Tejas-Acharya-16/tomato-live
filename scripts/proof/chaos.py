@@ -7,6 +7,7 @@ The clients behave like phones: when an answer does not come, they ask again. So
   - every order must be delivered, by exactly the rider who was told "yes, it is yours",
   - nothing that was answered with a 200 may be lost,
   - scripts/audit.sql must find no broken rule in the whole history.
+A round takes about 46 s. One of more than 75 s is reported as SLOW, because something stayed broken.
 
     WEBHOOK_SECRET=... ./deploy/setup.sh localhost
     WEBHOOK_SECRET=... python3 scripts/proof/chaos.py --minutes 300
@@ -18,13 +19,14 @@ import http.client
 import json
 import os
 import random
+import re
 import ssl
 import subprocess
 import sys
 import threading
 import time
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -90,7 +92,7 @@ class Clients:
 
     def __init__(self, orders=120, riders=40, seconds=40):
         self.seconds, self.lock, self.own = seconds, threading.Lock(), threading.local()
-        self.answers, self.repeats, self.refused = [], 0, defaultdict(int)
+        self.answers, self.repeats, self.refused = [], Counter(), defaultdict(int)
         self.promised = {}    # order -> the rider who got a 200 for accepting it
         self.delivered = set()
         self.problems = []
@@ -112,14 +114,16 @@ class Clients:
                 self.own.line.request(method, path, data, head)
                 response = self.own.line.getresponse()
                 text = response.read()
+                why = response.status
                 if response.status < 500 and response.status != 429:
                     with self.lock:
                         self.answers.append(time.time())
                     return response.status, json.loads(text or b"{}")
-            except (OSError, http.client.HTTPException, ValueError):
+            except (OSError, http.client.HTTPException, ValueError) as e:
+                why = type(e).__name__
                 self.own.__dict__.pop("line").close()
             with self.lock:
-                self.repeats += 1
+                self.repeats[f"{why} {re.sub('[0-9a-f-]{36}', '*', path)}"] += 1
             if time.time() > give_up:
                 raise TimeoutError(f"no answer to {method} {path} for {patience} s")
             time.sleep(.5)
@@ -239,7 +243,7 @@ def main():
     ap.add_argument("--minutes", type=float, default=10)
     args = ap.parse_args()
     print(f"memory at the start: {memory()}", flush=True)
-    end, table, bad, strikes, number, plan = time.time() + args.minutes * 60, defaultdict(list), 0, 0, 0, []
+    end, table, bad, slow, strikes, number, plan = time.time() + args.minutes * 60, defaultdict(list), 0, 0, 0, 0, []
     while time.time() < end:
         if not plan:  # every failure once in random order, then as many rounds with two or three in a row, and again
             plan = [random.sample(list(FAILURES), random.choice([2, 3])) for _ in FAILURES] if number % 20 == 10 else \
@@ -250,23 +254,28 @@ def main():
         placed, delivered, silence, took = clients.run([FAILURES[n] for n in names])
         strikes += len(names)
         broken, total = audit()
-        table[name if len(names) == 1 else "two or three of these in a row"].append((placed, delivered, silence))
-        verdict = "ok" if not clients.problems and not broken and placed == len(clients.orders) else "BROKEN"
+        table[name if len(names) == 1 else "two or three of these in a row"].append((placed, delivered, silence, took))
+        verdict = "BROKEN" if clients.problems or broken or placed != len(clients.orders) else "SLOW" if took > 75 else "ok"
         print(f"{time.strftime('%H:%M:%S')} round {number:3} {verdict:6} {name}: {delivered} of {placed} delivered in {took:.0f} s, "
-              f"no answer for {silence:.1f} s, {clients.repeats} repeats, {total} orders audited", flush=True)
+              f"no answer for {silence:.1f} s, {sum(clients.repeats.values())} repeats, {total} orders audited", flush=True)
         if verdict != "ok":
-            bad += 1
+            bad += verdict == "BROKEN"
+            slow += verdict == "SLOW"
+            print("    asked again because of:", dict(clients.repeats.most_common(6)), flush=True)
             for line in [*clients.problems[:10], *(f"audit: {rule}: {n}" for rule, n in broken.items())]:
                 print("    " + line, flush=True)
-            print(sh(*COMPOSE, "logs", "--no-color", "--since", f"{int(took) + 60}s", "app", "app-2")[-6000:], flush=True)
+            lines = sh(*COMPOSE, "logs", "--no-color", "--since", f"{int(took) + 60}s", "app", "app-2").splitlines()
+            # Without the stack traces: only what each server said, and the exception that caused it.
+            said = [line[:250] for line in lines if any(word in line for word in (" WARN ", " ERROR ", "econnect", "Caused by"))]
+            print("\n".join("    " + line for line in said[:40] + said[-40:]), flush=True)
         time.sleep(5)
 
-    print(f"\nmemory at the end: {memory()}\n\n| Failure in the middle of 120 orders | Times | Delivered | Longest time without any answer |\n|---|---|---|---|")
+    print(f"\nmemory at the end: {memory()}\n\n| Failure in the middle of 120 orders | Times | Delivered | Longest time without any answer | Slowest round |\n|---|---|---|---|---|")
     for name, rounds in sorted(table.items()):
         print(f"| {name[0].upper() + name[1:]} | {len(rounds)} | {sum(r[1] for r in rounds)} of {sum(r[0] for r in rounds)} "
-              f"| {sorted(r[2] for r in rounds)[len(rounds) // 2]:.1f} s typical, {max(r[2] for r in rounds):.1f} s worst |")
-    print(f"\n{number} rounds, {strikes} failures, {total} orders audited, {bad} rounds with a problem")
-    sys.exit(1 if bad else 0)
+              f"| {sorted(r[2] for r in rounds)[len(rounds) // 2]:.1f} s typical, {max(r[2] for r in rounds):.1f} s worst | {max(r[3] for r in rounds):.0f} s |")
+    print(f"\n{number} rounds, {strikes} failures, {total} orders audited, {bad} rounds with a problem, {slow} slow rounds")
+    sys.exit(1 if bad or slow else 0)
 
 
 if __name__ == "__main__":
