@@ -1,0 +1,10 @@
+<!-- Google's copy of Maven Central, for the moments when the original is down or answers 429. See Dockerfile. -->
+<settings>
+    <mirrors>
+        <mirror>
+            <id>central</id>
+            <mirrorOf>central</mirrorOf>
+            <url>https://maven-central.storage-download.googleapis.com/maven2/</url>
+        </mirror>
+    </mirrors>
+</settings>

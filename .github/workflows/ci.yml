@@ -49,6 +49,8 @@ jobs:
     env: { WEBHOOK_SECRET: ci-only-value }
     steps:
       - uses: actions/checkout@v5
+      - name: Try it without Maven Central
+        run: docker build --no-cache --add-host repo.maven.apache.org:127.0.0.1 --target build -t without-central . && docker run --rm without-central ls -la /src/target/tomato-live.jar
       - name: Run it as the README says
         run: |
           cp .env.example .env
