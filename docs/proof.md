@@ -1,17 +1,17 @@
 # Proof
 
 Ten experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
-The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569) on 27 Dec 2026, where every log can be read.
+The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52066210507) on 27 Dec 2026, where every log can be read.
 
 | Question | Short answer |
 |---|---|
-| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Each one alone keeps every order with one rider. Without both, @BOTH@ of 300 orders go to two |
+| [What are the locks and the database rules worth?](#what-are-the-locks-and-the-database-rules-worth) | Each one alone keeps every order with one rider. Without both, 2 to 12 of 300 orders go to two |
 | [Does a test guard every rule?](#does-a-test-guard-every-rule) | 25 of 25 |
 | [Do the tests always say the same?](#do-the-tests-always-say-the-same) | 60 of 60 runs |
 | [Is it still fast with a million old orders?](#is-it-still-fast-with-a-million-old-orders) | As fast as with none |
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
-| [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 23,431 requests |
-| [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 846 failures, 59,640 of 59,640 orders delivered |
+| [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 22,623 requests |
+| [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 860 failures, 60,840 of 60,840 orders delivered |
 | [Does a server find a database that has moved?](#does-a-server-find-a-database-that-has-moved) | Now within 2.3 s. Before, it took up to 10 minutes |
 | [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing |
 | [Can a running system get a new major version?](#can-a-running-system-get-a-new-major-version) | Yes, in the middle of 500 orders, without one failed request |
@@ -23,7 +23,12 @@ Two layers keep an order from going to two riders: row locks and one-statement u
 indexes and a CHECK in the database. [`remove_locks.py`](../scripts/proof/remove_locks.py) sends the same rush, 300 orders in
 10 s for 100 riders on two servers, to four versions of the code. Ten rounds each, 3,000 orders:
 
-@LOCKS@
+| Version | Orders given to two riders | Riders over capacity | Wrong counters | Writes refused by PostgreSQL | Food ready to accepted, p95, typical round |
+|---|---|---|---|---|---|
+| As it is | 0 | 0 | 0 | 0 | 3.2 s |
+| Database rules dropped | 0 | 0 | 0 | 0 | 3.2 s |
+| Locks removed | 0 | 0 | 1, in 1 of 10 rounds | 336, 24 to 50 per round | 3.3 s |
+| Both removed | **72, 2 to 12 per round** | 19, 0 to 5 per round | 71, 2 to 12 per round | 0 | 40.5 s |
 
 The locks alone get everything right. The rules alone keep the main promise, one order for one rider, but a rider's counter
 can go wrong: two changes read the same old value, and the later one overwrites the earlier. No index can see that.
@@ -83,10 +88,10 @@ read the app offers 12 times.
 
 | | Empty | One million old orders |
 |---|---|---|
-| Food ready to rider accepted, p50 / p95 | 0.7 s / 1.0 s | 0.7 s / 1.0 s |
-| Slowest of 33 different reads, 100 orders per page | | 29 ms |
+| Food ready to rider accepted, p50 / p95 | 0.8 s / 1.0 s | 0.7 s / 1.0 s |
+| Slowest of 33 different reads, 100 orders per page | | 46 ms |
 | Big tables read from start to end by the app | | none |
-| Audit of the whole history, 13 rules | | 17 s, nothing broken |
+| Audit of the whole history, 13 rules | | 21 s, nothing broken |
 
 Why 12 times? The first time I did this, one list was fast five times and then took 1.9 s. After five calls PostgreSQL
 may settle on one plan for every value of a parameter, and the plan for "any state" cannot use the small index of open orders.
@@ -99,12 +104,12 @@ two servers, PostgreSQL and Redis. Every customer has an own order on the way an
 
 | Customers | Watching | Refused with 503 | Positions that arrived | From rider to screen, p50 / p99 | Other requests, p99 | Other requests that failed |
 |---|---|---|---|---|---|---|
-| 1,000 | 1,000 | 0 | 7,000 of 7,000 | 1 ms / 33 ms | 95 ms | 0 of 156 |
-| 4,000 | 4,000 | 0 | 28,000 of 28,000 | 1 ms / 11 ms | 19 ms | 0 of 157 |
-| 5,000 | 4,000 | 1,000 | 28,000 of 28,000 | 1 ms / 3 ms | 13 ms | 0 of 157 |
+| 1,000 | 1,000 | 0 | 7,000 of 7,000 | 1 ms / 136 ms | 83 ms | 0 of 155 |
+| 4,000 | 4,000 | 0 | 28,000 of 28,000 | 1 ms / 41 ms | 25 ms | 0 of 155 |
+| 5,000 | 4,000 | 1,000 | 28,000 of 28,000 | 1 ms / 7 ms | 55 ms | 0 of 156 |
 
 The times are without the way over the internet, because the riders and customers run on the same machine. With 4,000
-watching, all containers together needed 2.7 GB. The live machine has 4 GB, so 2,000 per server is the limit there. With twice the
+watching, all containers together needed 2.9 GB. The live machine has 4 GB, so 2,000 per server is the limit there. With twice the
 limit and more memory the same two servers [held 8,000](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52004686445).
 
 Before this test there was no limit. With 9,000 viewers one server stopped answering anybody, payments included. Now the
@@ -121,7 +126,7 @@ admin, with one real order and one real rider so that it gets past the 404s.
 
 The first run took 20 seconds to find a 500 that my own checks had missed: `Content-Type: multipart/form-data` without a
 boundary, on every endpoint. It also found 405 answers without the `Allow` header and 14 places where the description was not
-exact. After the fixes: 23,431 requests, no 500, and every answer as described. It runs on every push.
+exact. After the fixes: 22,623 requests, no 500, and every answer as described. It runs on every push.
 
 Two of its checks are switched off. Other common spellings and empty filters are accepted on purpose, and "the total must be
 above 0" cannot be written into the description.
@@ -135,31 +140,32 @@ phones: without an answer they ask again. After each round
 - the server must still know everything that it answered with a 200,
 - the audit of the whole history must find no broken rule.
 
-[Four machines did this for two hours each](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407): 497 rounds, 846 failures, no round with a problem.
+[Four machines did this for two hours each](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52063853328): 507 rounds, 860 failures, no round with a problem. The slowest round took 64 s.
+Without a failure it is about 46 s.
 
 | Failure in the middle of 120 orders | Times | Delivered | Longest time without any answer, typical / worst |
 |---|---|---|---|
-| One server killed | 26 | 3,120 of 3,120 | 1.0 s / 1.0 s |
-| One server frozen for 10 s | 28 | 3,360 of 3,360 | 1.0 s / 1.0 s |
-| One server replaced, as in a deploy | 25 | 3,000 of 3,000 | 1.0 s / 1.0 s |
-| Both servers killed at once | 24 | 2,880 of 2,880 | 9.2 s / 11.9 s |
-| PostgreSQL killed | 25 | 3,000 of 3,000 | 1.0 s / 10.4 s |
-| PostgreSQL frozen for 8 s | 26 | 3,120 of 3,120 | 7.9 s / 8.2 s |
-| Redis killed, all positions lost | 28 | 3,360 of 3,360 | 1.0 s / 3.9 s |
-| Redis frozen for 8 s | 24 | 2,880 of 2,880 | 1.0 s / 2.3 s |
-| Redis and one server killed | 26 | 3,120 of 3,120 | 1.0 s / 3.2 s |
-| Load balancer killed | 25 | 3,000 of 3,000 | 1.5 s / 1.5 s |
-| Two or three of these in a row | 240 | 28,800 of 28,800 | 5.8 s / 16.8 s |
-
-In the same night, the version without the last fixes went through [five hours on each machine](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52000114667):
-2,133 failures, 147,600 of 147,600 orders delivered, at worst 21.9 s without any answer.
+| One server killed | 27 | 3,240 of 3,240 | 1.0 s / 1.0 s |
+| One server frozen for 10 s | 27 | 3,240 of 3,240 | 1.0 s / 1.0 s |
+| One server replaced, as in a deploy | 27 | 3,240 of 3,240 | 1.0 s / 1.0 s |
+| Both servers killed at once | 26 | 3,120 of 3,120 | 9.2 s / 10.7 s |
+| PostgreSQL killed | 27 | 3,240 of 3,240 | 1.0 s / 1.5 s |
+| PostgreSQL frozen for 8 s | 27 | 3,240 of 3,240 | 7.3 s / 8.3 s |
+| Redis killed, all positions lost | 27 | 3,240 of 3,240 | 1.0 s / 1.3 s |
+| Redis frozen for 8 s | 27 | 3,240 of 3,240 | 1.0 s / 2.3 s |
+| Redis and one server killed | 25 | 3,000 of 3,000 | 1.0 s / 1.3 s |
+| Load balancer killed | 27 | 3,240 of 3,240 | 1.5 s / 1.5 s |
+| Two or three of these in a row | 240 | 28,800 of 28,800 | 1.7 s / 15.1 s |
 
 The riders ask once a second, so about 1 s means that nobody noticed. Everything stands still only while PostgreSQL or both servers
 are away. The test does not cover a disk that is lost: for that the next step is a standby database.
 
+This is the fourth long run. Two on Spring Boot 3.5 also delivered every order ([497 rounds](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407), [1,230 rounds](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52000114667)).
+The third did not, and what it found is next.
+
 ## Does a server find a database that has moved?
 
-The first run of the failures above on Spring Boot 4.2 [was not clean](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52045859020): in 3 of 472 rounds, 4 of 56,640 orders
+The first run of these failures on Spring Boot 4.2 [was not clean](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52045859020): in 3 of 472 rounds, 4 of 56,640 orders
 were not delivered within 4 minutes. The slow rounds came in groups, and most groups began when Redis and one server had been
 killed together. Docker gives a starting container the lowest free address, so the two can swap addresses. The other server
 kept asking the old address. It still took orders from the dispatch queue, but could not find riders for them.
@@ -189,14 +195,14 @@ base image. Newer single libraries closed 180. The last 8 are fixed only in Spri
 
 ## Can a running system get a new major version?
 
-[The rehearsal](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52046798718) sets up the version that was live on 26 Dec (Spring Boot 3.5, Tomcat 10, Jackson 2) with
+[The rehearsal](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52071103459) sets up the version that was live on 26 Dec (Spring Boot 3.5, Tomcat 10, Jackson 2) with
 some orders in it. Then it deploys the new one (Spring Boot 4.2, Tomcat 11, Jackson 3) on top while 500 orders arrive, so for
 a moment both versions work side by side on the same tables, queue and messages.
 
 | | |
 |---|---|
 | Orders that found a rider | 500 of 500, p95 1.0 s, none given to two |
-| Requests during the deploy | 266, 0 failed |
+| Requests during the deploy | 324, 0 failed |
 | Token and idempotency key from the older version | still valid, and the same order came back |
 | Contract check afterwards | 114 of 114 |
 | Audit of the whole history, both versions | 13 of 13 rules clean |
