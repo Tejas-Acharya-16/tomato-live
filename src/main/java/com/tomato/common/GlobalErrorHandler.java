@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -76,6 +77,12 @@ public class GlobalErrorHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     ResponseEntity<Object> wrongType(MethodArgumentTypeMismatchException e) {
         return reply(HttpStatus.BAD_REQUEST, "BAD_REQUEST", e.getName() + " is not valid");
+    }
+
+    /** Tomcat 11 refuses a query string such as "?=1" when it is first read, and that is here. */
+    @ExceptionHandler(InvalidParameterException.class)
+    ResponseEntity<Object> brokenQuery() {
+        return reply(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "The query string is not valid");
     }
 
     /** Postgres cannot store this value, for example a name with a NUL character in it. */

@@ -352,6 +352,8 @@ def junk_checks():
         "a number as status": status(order, restaurant, 1),
         "a list as status": status(order, restaurant, ["ACCEPTED"]),
         "a URL that the web server itself refuses": call("GET", "/api/orders/%00", token=customer["token"]),
+        "a query parameter without a name": call("GET", "/api/orders?=1", token=customer["token"]),
+        "the same before anybody is signed in": call("GET", f"/api/orders/{order['id']}/track?=1"),
     }
     for what, (s, b) in answers.items():
         check("M1", f"{what} is 400 in the usual format", is_error(s, b, 400), (s, b))
