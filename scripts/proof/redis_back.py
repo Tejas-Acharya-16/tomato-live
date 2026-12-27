@@ -72,8 +72,9 @@ def main():
               + ", ".join(f"{name} back after {back.get(name, 900):.1f} s" for name in SERVERS), flush=True)
         if max(back.get(name, 900) for name in SERVERS) > 20:
             lines = sh(*COMPOSE, "logs", "--no-color", "--since", f"{int(time.time() - died) + 5}s", *SERVERS).splitlines()
-            seen = [line for line in lines if "econnect" in line]
-            print("\n".join("    " + line[:260] for line in seen[:6] + seen[-6:]), flush=True)
+            seen = [line[:260] for line in lines if any(word in line for word in
+                    ("econnect", " WARN ", " ERROR ", "Caused by", "Starting Tomato", "Started Tomato"))]
+            print("\n".join("    " + line for line in (seen if len(seen) < 60 else seen[:30] + seen[-30:])), flush=True)
         time.sleep(12)  # Docker waits longer and longer with a container that dies within 10 s
 
     print("\n| | Times | Typical | Slowest |\n|---|---|---|---|")
