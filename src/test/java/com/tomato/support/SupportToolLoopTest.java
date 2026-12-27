@@ -47,7 +47,7 @@ class SupportToolLoopTest {
         model.createContext("/chat/completions", exchange -> {
             JsonNode request = JSON.readTree(exchange.getRequestBody());
             received.add(request);
-            long toolsAnswered = request.path("messages").findValuesAsText("role").stream().filter("tool"::equals).count();
+            long toolsAnswered = request.path("messages").findValuesAsString("role").stream().filter("tool"::equals).count();
             String message = toolsAnswered >= toolsWanted.size()
                     ? "{\"role\":\"assistant\",\"content\":" + JSON.writeValueAsString(finalText) + "}"
                     : """
