@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21, cache: maven }
-      - run: python3 scripts/proof/remove_locks.py --rounds 3 | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: python3 scripts/proof/remove_locks.py --rounds 10 | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
   # Every safety rule removed on its own. A test must notice each time.
   rules:

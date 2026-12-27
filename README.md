@@ -22,10 +22,11 @@ PostgreSQL and Redis.
 | Old orders do not slow it down | The same rush on an empty database and with [one million old orders](scripts/proof/million.py), then all 33 reads 12 times each | p95 1.0 s both times, slowest read 29 ms |
 | Success does not take it down | [5,000 customers](scripts/proof/viewers.py) want to watch their order at once, 1,000 more than the limit for 4 GB of memory | 4,000 watch, all 28,000 positions arrive, 1,000 get a clear 503, no other request fails |
 | No request crashes it | [Schemathesis](scripts/fuzz.py), a tool that knows only the API description, invents requests in all four roles | 23,431 requests, no 500 and no answer that differs from the description |
-| Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569)) | 0 findings in the code. 8 known holes in libraries are left, with [the reason](.trivyignore.yaml) why each cannot be used here |
+| Two scanners find no usable hole | GitHub's CodeQL and the scanner Trivy ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569)) | 0 findings in the code, 0 known holes in libraries and system packages, no exceptions |
 | The tests can be trusted | [All 45 tests, 60 times](scripts/proof/repeat_tests.sh), each time on an empty database | 60 of 60 passed |
 | Any part may die at any moment | [846 random failures](scripts/proof/chaos.py) in 8 machine hours ([run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016321407)): servers, PostgreSQL, Redis and load balancer killed or frozen, also several in a row | 59,640 of 59,640 orders delivered, each by the rider who was promised it |
 | Also on the live link | One of its two servers killed in the middle of 300 orders ([`crash_test.sh`](scripts/crash_test.sh)) | 300 of 300 found a rider, no client saw an error |
+| Even a new major version goes unnoticed | Spring Boot 3.5 replaced by 4.2 on a running system in the middle of 500 orders ([rehearsal](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52046798718)) | 500 of 500 found a rider, 0 requests failed, a retry of an older order got the same order back |
 | A deploy goes unnoticed | The live link called without a pause while both servers were replaced ([`watch_deploy.sh`](scripts/watch_deploy.sh)) | 1,049 requests, 0 failed |
 
 More about each, with all numbers: **[docs/proof.md](docs/proof.md)**. You can start the experiments yourself in a fork: Actions, `proof`.
@@ -90,7 +91,7 @@ curl localhost:8080/health
 |---|---|
 | See one order from payment to doorstep with nothing but curl | `WEBHOOK_SECRET=... bash scripts/tour.sh http://localhost:8080` |
 | Run the 45 tests | `docker compose up -d postgres redis && DB_PASSWORD=... mvn verify` |
-| Check the contract and hostile input, 112 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
+| Check the contract and hostile input, 114 checks | `WEBHOOK_SECRET=... python3 scripts/contract_check.py --base http://localhost:8080 --slow` |
 | Let a tool invent thousands of requests | `pip install schemathesis && DEMO_PASSWORD=... python3 scripts/fuzz.py http://localhost:8080` |
 | Put on load: 100 moving riders, 300 orders | `WEBHOOK_SECRET=... python3 scripts/simulate.py --orders 300 http://localhost:8080` |
 | Send riders who ignore offers, accept too late or steal | `WEBHOOK_SECRET=... python3 scripts/odd_riders.py http://localhost:8080` |
@@ -145,7 +146,7 @@ The brief's 50,000 orders a day are 0.6 a second on average; the 200 in 10 s are
 
 ## What broke on the way
 
-Six of the 36 faults that hostile testing found. [All of them](docs/findings.md).
+Six of the 38 faults that hostile testing found. [All of them](docs/findings.md).
 
 | Found | Cause | Fix |
 |---|---|---|
@@ -178,7 +179,7 @@ Claude (Opus and Sonnet) wrote the code, the tests and these documents, in one l
 | 26 Dec | Read every class again as an interviewer would, moved SQL out of a controller and the answer checks into a class of their own, sent more broken input, wrote the misbehaving riders |
 | 26 Dec | Removed 22 rules from the code one at a time to see whether a test notices. Ten went unnoticed, so wrote nine tests; every one of the 22 is noticed now |
 | 26 Dec | Found that riders who had left still got offers, wrote the audit of the whole history, measured what the locks and the database rules are worth, shortened this README |
-| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 180 known holes in libraries and system packages. Let random failures hit the whole setup for hours; the first tries found faults in the test, none in the app |
+| 27 Dec | Tested with a million old orders and with thousands of customers watching at once, fixed the three faults this showed, gave each fix a test. Let a foreign tool invent requests, fixed the 500 it found on every endpoint and every gap in the API description. Fixed two servers that got in each other's way when started together. Ran two security scanners and closed 188 known holes in libraries and system packages, most of them by moving from Spring Boot 3.5 to 4.2. Let random failures hit the whole setup for hours; the first tries found faults in the test, none in the app |
 
 My part: I brought the brief and the scoring rules, chose Java, set up the Azure account and the Gemini key,
 asked for a real frontend next to the API, and sent it back for further rounds of review after the first version worked.

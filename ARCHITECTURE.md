@@ -183,7 +183,7 @@ Tested with [846 random failures](docs/proof.md#what-survives-hours-of-random-fa
 | Small JWT filter | Spring Security | Less to configure. No ready-made extras such as refresh tokens |
 | Redis pub/sub between servers | Redis Streams, sticky sessions | Nothing to clean up, and a lost message only costs 5 s, because it carries an id and never the state |
 | SSE | WebSocket | Traffic is one way. Browsers reconnect on their own |
-| Spring Boot 3.5 | Spring Boot 4 | 3.5 is what I could verify. Its free support has ended, so upgrading is the next step. Until then newer libraries are set by hand, and [.trivyignore.yaml](.trivyignore.yaml) says why the 8 known holes that are left cannot be used here |
+| Jackson 2's defaults on Spring Boot 4 | Jackson 3's own defaults | Fields keep their order, so the hash that recognises a repeated order is the same before and after the upgrade |
 | Client-sent item prices | Menu service | Menus are out of scope. Not safe for production |
 | Rule-based delay reasons | LLM | Same data, same answer |
 

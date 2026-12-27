@@ -1,6 +1,6 @@
 # Proof
 
-Eight experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
+Nine experiments and an audit. The experiments run on GitHub's machines: Actions, `proof`, Run workflow.
 The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52016308569) on 27 Dec 2026, where every log can be read.
 
 | Question | Short answer |
@@ -12,7 +12,8 @@ The numbers below are from [this run](https://github.com/Tejas-Acharya-16/tomato
 | [How many customers can watch at once?](#how-many-customers-can-watch-at-once) | 4,000 in 4 GB, and one too many harms nobody |
 | [What does a tool find that knows nothing about this project?](#what-does-a-tool-find-that-knows-nothing-about-this-project) | One 500. Now none in 23,431 requests |
 | [What survives hours of random failures?](#what-survives-hours-of-random-failures) | Everything: 846 failures, 59,640 of 59,640 orders delivered |
-| [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing in the code. 8 known holes in libraries, none can be used here |
+| [What do two security scanners say?](#what-do-two-security-scanners-say) | Nothing |
+| [Can a running system get a new major version?](#can-a-running-system-get-a-new-major-version) | Yes, in the middle of 500 orders, without one failed request |
 | [Did a real order ever break a rule?](#did-a-real-order-ever-break-a-rule) | 0 of 10,437 |
 
 ## What are the locks and the database rules worth?
@@ -119,7 +120,7 @@ My own checks only find what I thought of. [Schemathesis](https://schemathesis.i
 broken, with missing headers, wrong methods and wrong types. [`fuzz.py`](../scripts/fuzz.py) runs it as customer, restaurant, rider and
 admin, with one real order and one real rider so that it gets past the 404s.
 
-The first run took 20 seconds to find a 500 that my 111 checks had missed: `Content-Type: multipart/form-data` without a
+The first run took 20 seconds to find a 500 that my own checks had missed: `Content-Type: multipart/form-data` without a
 boundary, on every endpoint. It also found 405 answers without the `Allow` header and 14 places where the description was not
 exact. After the fixes: 23,431 requests, no 500, and every answer as described. It runs on every push.
 
@@ -161,8 +162,22 @@ are away. The test does not cover a disk that is lost: for that the next step is
 
 CodeQL reads the Java code with GitHub's extended security rules: 0 findings. Trivy compares every library and system
 package with the public lists of known vulnerabilities. The first time it found 188, 10 of them critical, all in libraries and in the
-base image. Newer versions closed 180. The other 8 are fixed only in Spring 7 or Reactor 3.8, and need functions that
-this app does not use. [`.trivyignore.yaml`](../.trivyignore.yaml) names them with the reason for each. A new one makes the scan fail.
+base image. Newer single libraries closed 180. The last 8 are fixed only in Spring 7, so the project moved from Spring Boot 3.5 to
+4.2. Now it is 0 without any exception, and a new one makes the scan fail.
+
+## Can a running system get a new major version?
+
+[The rehearsal](https://github.com/Tejas-Acharya-16/tomato-live/actions/runs/52046798718) sets up the version that was live on 26 Dec (Spring Boot 3.5, Tomcat 10, Jackson 2) with
+some orders in it. Then it deploys the new one (Spring Boot 4.2, Tomcat 11, Jackson 3) on top while 500 orders arrive, so for
+a moment both versions work side by side on the same tables, queue and messages.
+
+| | |
+|---|---|
+| Orders that found a rider | 500 of 500, p95 1.0 s, none given to two |
+| Requests during the deploy | 266, 0 failed |
+| Token and idempotency key from the older version | still valid, and the same order came back |
+| Contract check afterwards | 114 of 114 |
+| Audit of the whole history, both versions | 13 of 13 rules clean |
 
 ## Did a real order ever break a rule?
 
